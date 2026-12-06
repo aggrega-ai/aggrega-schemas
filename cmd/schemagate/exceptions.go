@@ -196,6 +196,9 @@ func applyExceptions(found []finding, exs []exception, source string, compared m
 // nodeAt returns the node at pointer, a fragment such as #/properties/spec, its
 // tokens unescaped and its list positions read as indices, and whether the
 // pointer leads to one.
+//
+// This module requires no other module, so it carries its own copy of the unescape; the
+// vector in testdata/pointer_escape.json, a copy of the shared one, pins its result.
 func nodeAt(doc any, pointer string) (any, bool) {
 	if doc == nil {
 		return nil, false

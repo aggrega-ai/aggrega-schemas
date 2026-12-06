@@ -461,6 +461,9 @@ func unionKeys(a, b map[string]any) []string {
 }
 
 // escapePointer escapes one JSON pointer reference token.
+//
+// This module requires no other module, so it carries its own copy of the escape; the
+// vector in testdata/pointer_escape.json, a copy of the shared one, pins its result.
 func escapePointer(token string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(token, "~", "~0"), "/", "~1")
 }
