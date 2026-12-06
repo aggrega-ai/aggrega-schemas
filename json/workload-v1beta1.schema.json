@@ -15,7 +15,6 @@
         "required": ["form"]
       },
       "then": {
-        "required": ["endpoint"],
         "properties": {
           "containers": false,
           "initContainers": false,
