@@ -232,7 +232,11 @@ func runCompat(opts compatOptions, w io.Writer) (bool, error) {
 	}
 
 	fmt.Fprintf(w, "schemagate compat: %d schema files in %s, in %s\n", len(candidates), source, opts.repo)
-	var found []finding
+	// Where a change sits in a negative position depends on the references the
+	// other compared schemas make into its schema, so each comparison waits
+	// until every compared schema is read; judged keeps the comparisons and the
+	// removed schema files in the order they are reported.
+	var judged []judgement
 	compared := 0
 	read := map[string]comparedSchema{}
 	for _, v := range versions {
@@ -282,16 +286,17 @@ func runCompat(opts compatOptions, w io.Writer) (bool, error) {
 			if err != nil {
 				return false, fmt.Errorf("%s in %s: %v", p, source, err)
 			}
-			found = append(found, compareSchemas(p, oldDoc, newDoc)...)
+			judged = append(judged, judgement{path: p, old: oldDoc, updated: newDoc})
 			read[path.Base(p)] = comparedSchema{old: oldDoc, updated: newDoc, based: true}
 			compared++
 		}
 		for _, f := range baseFiles {
 			if fv, err := apiVersionOf(f); err == nil && fv == v && !inCandidates[f] {
-				found = append(found, finding{schema: f, pointer: "#", kind: "schema file removed", unclassified: true})
+				judged = append(judged, judgement{removed: finding{schema: f, pointer: "#", kind: "schema file removed", unclassified: true}})
 			}
 		}
 	}
+	found := judge(judged)
 
 	// A schema an entry names that no baseline was compared with is read from
 	// the judged tree alone, so the entry can be held to what it declares.
@@ -335,6 +340,40 @@ func runCompat(opts compatOptions, w io.Writer) (bool, error) {
 	fmt.Fprintln(w, "says why no document can have used it. Removing or renaming a property, making one required,")
 	fmt.Fprintln(w, "or narrowing a type, an enum or a value needs a new API version.")
 	return true, nil
+}
+
+// judgement is one entry of a compat run's verdict: a schema file compared
+// with its baseline, path naming it, or a finding reached without a
+// comparison, such as a removed schema file.
+type judgement struct {
+	path         string
+	old, updated any
+	removed      finding
+}
+
+// judge returns the findings of judged, in order. Each schema is compared as
+// one of the set of compared schemas, old and updated, so a $ref one makes
+// into another places the subschema it reaches. A schema new since its
+// baseline is in neither set: no document written against a release is judged
+// by it.
+func judge(judged []judgement) []finding {
+	oldSet, newSet := map[string]any{}, map[string]any{}
+	for _, j := range judged {
+		if j.path != "" {
+			oldSet[path.Base(j.path)] = j.old
+			newSet[path.Base(j.path)] = j.updated
+		}
+	}
+	oldNegative, newNegative := negativeIn(oldSet), negativeIn(newSet)
+	var found []finding
+	for _, j := range judged {
+		if j.path == "" {
+			found = append(found, j.removed)
+			continue
+		}
+		found = append(found, compareWithin(j.path, j.old, j.updated, oldNegative, newNegative)...)
+	}
+	return found
 }
 
 // newestReleaseWith returns the newest release tag carrying at least one schema

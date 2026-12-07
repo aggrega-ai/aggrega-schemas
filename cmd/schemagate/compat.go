@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"path"
 	"reflect"
 	"regexp"
 	"sort"
@@ -90,9 +91,18 @@ func decodeSchema(data []byte) (any, error) {
 
 // compareSchemas returns every change from old to updated that a document valid
 // against old could fail, in a deterministic order. schema names the file in
-// each finding.
+// each finding. It reads the schema alone, so a $ref another schema file makes
+// into it is not seen; compareWithin takes the positions of a whole set.
 func compareSchemas(schema string, old, updated any) []finding {
-	c := &comparer{schema: schema}
+	name := path.Base(schema)
+	return compareWithin(schema, old, updated, negativeIn(map[string]any{name: old}), negativeIn(map[string]any{name: updated}))
+}
+
+// compareWithin is compareSchemas for a schema read as one of a set:
+// oldNegative and newNegative hold the negative positions of the old and the
+// updated set, keyed by file name, schema's own name among them.
+func compareWithin(schema string, old, updated any, oldNegative, newNegative negativePositions) []finding {
+	c := &comparer{schema: schema, file: path.Base(schema), negative: [2]negativePositions{oldNegative, newNegative}}
 	c.node("#", old, updated)
 	return c.found
 }
@@ -100,6 +110,16 @@ func compareSchemas(schema string, old, updated any) []finding {
 type comparer struct {
 	schema string
 	found  []finding
+	// file is the schema's file name, and negative the negative positions of
+	// the old and of the updated schema set.
+	file     string
+	negative [2]negativePositions
+}
+
+// inNegativePosition reports whether the subschema at pointer is in a negative
+// position in the old or in the updated schema.
+func (c *comparer) inNegativePosition(pointer string) bool {
+	return c.negative[0].covers(c.file, pointer) || c.negative[1].covers(c.file, pointer)
 }
 
 func (c *comparer) refuse(pointer, kind string) {
@@ -118,7 +138,9 @@ func (c *comparer) node(pointer string, old, updated any) {
 	oldMap, oldIsMap := old.(map[string]any)
 	newMap, newIsMap := updated.(map[string]any)
 	if !oldIsMap || !newIsMap {
-		c.unclassified(pointer, fmt.Sprintf("schema changed from %s to %s", render(old), render(updated)))
+		if !c.booleanSchema(pointer, "schema", old, updated) {
+			c.unclassified(pointer, fmt.Sprintf("schema changed from %s to %s", render(old), render(updated)))
+		}
 		return
 	}
 	for _, kw := range unionKeys(oldMap, newMap) {
@@ -338,21 +360,38 @@ func (c *comparer) additionalProperties(pointer string, old any, inOld bool, upd
 	if reflect.DeepEqual(old, updated) {
 		return
 	}
-	if b, ok := old.(bool); ok && !b {
-		return // nothing extra was accepted before, so nothing can be lost
+	if !c.booleanSchema(pointer, "additionalProperties", old, updated) {
+		c.node(pointer, old, updated)
 	}
-	if b, ok := updated.(bool); ok && b {
-		return // everything extra is accepted now
+}
+
+// booleanSchema classifies a changed subschema at pointer, named what in a
+// refusal, when one side is a boolean schema and the other a boolean or an
+// object schema, and reports whether it did: false accepts nothing and true
+// accepts everything. Changed from false, or to true, the subschema accepts
+// more and passes; changed to false, or from true, it is tightened and refused.
+// In a negative position accepting more can make the schema accept less, so a
+// change there is refused as unclassified.
+func (c *comparer) booleanSchema(pointer, what string, old, updated any) bool {
+	oldBool, oldIsBool := old.(bool)
+	newBool, newIsBool := updated.(bool)
+	_, oldIsMap := old.(map[string]any)
+	_, newIsMap := updated.(map[string]any)
+	switch {
+	case !oldIsBool && !newIsBool, !oldIsBool && !oldIsMap, !newIsBool && !newIsMap:
+		return false
+	case c.inNegativePosition(pointer):
+		c.unclassified(pointer, fmt.Sprintf("%s changed from %s to %s where accepting more can make the schema accept less: under not, if or contains, in a oneOf whose branches can overlap, or reached by a $ref from there", what, render(old), render(updated)))
+	case oldIsBool && !oldBool:
+		// Nothing was accepted before, so nothing can be lost.
+	case newIsBool && newBool:
+		// Everything is accepted now.
+	case newIsBool:
+		c.refuse(pointer, fmt.Sprintf("%s tightened from %s to false", what, render(old)))
+	default:
+		c.refuse(pointer, fmt.Sprintf("%s tightened from any value to %s", what, render(updated)))
 	}
-	if b, ok := updated.(bool); ok && !b {
-		c.refuse(pointer, fmt.Sprintf("additionalProperties tightened from %s to false", render(old)))
-		return
-	}
-	if b, ok := old.(bool); ok && b {
-		c.refuse(pointer, fmt.Sprintf("additionalProperties tightened from any value to %s", render(updated)))
-		return
-	}
-	c.node(pointer, old, updated)
+	return true
 }
 
 func (c *comparer) schemaMap(pointer, kw string, old any, inOld bool, updated any, inNew bool) {

@@ -510,3 +510,144 @@ func TestRunCompatEndToEnd(t *testing.T) {
 		t.Fatalf("planted required addition: want exit 1 naming it; got %d\n%s%s", code, out.String(), errOut.String())
 	}
 }
+
+// workloadArm is the shape of the Workload schema's form arms: the endpoint
+// property under else, whose subschema each case fills.
+const workloadArm = `{"type": "object", "allOf": [{"if": {"properties": {"form": {"const": "reference"}}, "required": ["form"]},
+  "then": {"properties": {"containers": false}},
+  "else": {"required": ["containers"], "properties": {"endpoint": %s, "port": false}}}]}`
+
+// TestCompareSchemasBooleanSubschemas changes one boolean subschema per case,
+// through each keyword that holds a subschema. false accepts nothing and true
+// accepts everything, so a subschema changed from false, or to true, accepts
+// more and passes, and one changed to false, or from true, is refused as
+// tightened.
+func TestCompareSchemasBooleanSubschemas(t *testing.T) {
+	accepted := []struct{ name, old, updated string }{
+		{"property false to true", `{"properties": {"x": false}}`, `{"properties": {"x": true}}`},
+		{"property false to a schema", `{"properties": {"x": false}}`, `{"properties": {"x": {"type": "string"}}}`},
+		{"property a schema to true", `{"properties": {"x": {"type": "string"}}}`, `{"properties": {"x": true}}`},
+		{"items", `{"items": false}`, `{"items": true}`},
+		{"then", `{"if": {"required": ["a"]}, "then": false}`, `{"if": {"required": ["a"]}, "then": true}`},
+		{"else", `{"if": {"required": ["a"]}, "else": false}`, `{"if": {"required": ["a"]}, "else": true}`},
+		{"patternProperties entry", `{"patternProperties": {"^a": false}}`, `{"patternProperties": {"^a": true}}`},
+		{"dependentSchemas entry", `{"dependentSchemas": {"a": false}}`, `{"dependentSchemas": {"a": true}}`},
+		{"propertyNames", `{"propertyNames": false}`, `{"propertyNames": true}`},
+		{"allOf branch", `{"allOf": [false]}`, `{"allOf": [true]}`},
+		{"anyOf branch", `{"anyOf": [false, {"type": "string"}]}`, `{"anyOf": [true, {"type": "string"}]}`},
+		{"prefixItems entry", `{"prefixItems": [false]}`, `{"prefixItems": [true]}`},
+		{"inside an additionalProperties schema",
+			`{"additionalProperties": {"properties": {"x": false}}}`,
+			`{"additionalProperties": {"properties": {"x": true}}}`},
+		{"$defs entry referenced from a positive place",
+			`{"properties": {"a": {"$ref": "#/$defs/A"}}, "$defs": {"A": false}}`,
+			`{"properties": {"a": {"$ref": "#/$defs/A"}}, "$defs": {"A": true}}`},
+		{"oneOf branch whose branches accept different types",
+			`{"oneOf": [{"type": "object", "properties": {"x": false}}, {"type": "null"}]}`,
+			`{"oneOf": [{"type": "object", "properties": {"x": true}}, {"type": "null"}]}`},
+		{"oneOf branch whose type its $ref leads to",
+			`{"oneOf": [{"$ref": "#/$defs/O"}, {"type": "integer"}], "$defs": {"O": {"type": "object", "properties": {"x": false}}}}`,
+			`{"oneOf": [{"$ref": "#/$defs/O"}, {"type": "integer"}], "$defs": {"O": {"type": "object", "properties": {"x": true}}}}`},
+		{"Workload endpoint on a form other than reference", fmt.Sprintf(workloadArm, "false"), fmt.Sprintf(workloadArm, "true")},
+	}
+	for _, tc := range accepted {
+		t.Run(tc.name, func(t *testing.T) {
+			if found := compareSchemas("s", mustDecode(t, tc.old), mustDecode(t, tc.updated)); len(found) != 0 {
+				t.Fatalf("want no finding; got %v", found)
+			}
+		})
+	}
+	refused := []struct{ name, old, updated, kind string }{
+		{"true to false", `{"properties": {"x": true}}`, `{"properties": {"x": false}}`, "schema tightened from true to false"},
+		{"a schema to false", `{"properties": {"x": {"type": "string"}}}`, `{"properties": {"x": false}}`, `schema tightened from {"type":"string"} to false`},
+		{"true to a schema", `{"properties": {"x": true}}`, `{"properties": {"x": {"type": "string"}}}`, `schema tightened from any value to {"type":"string"}`},
+	}
+	for _, tc := range refused {
+		t.Run(tc.name, func(t *testing.T) {
+			found := compareSchemas("s", mustDecode(t, tc.old), mustDecode(t, tc.updated))
+			if len(found) != 1 || found[0].pointer != "#/properties/x" || found[0].kind != tc.kind || found[0].unclassified {
+				t.Fatalf("want one tightening at #/properties/x, %q; got %v", tc.kind, found)
+			}
+		})
+	}
+}
+
+// TestCompareSchemasRefusesBooleanChangeInNegativePosition changes one boolean
+// subschema per case where accepting more can make the schema accept less:
+// under not, if or contains, in a oneOf whose branches can overlap, or in a
+// $defs entry a $ref from such a place reaches. Each is refused as
+// unclassified, at its pointer, naming that reason.
+func TestCompareSchemasRefusesBooleanChangeInNegativePosition(t *testing.T) {
+	const reason = "where accepting more can make the schema accept less"
+	cases := []struct{ name, old, updated, pointer string }{
+		{"under not", `{"not": false}`, `{"not": true}`, "#/not"},
+		{"inside if",
+			`{"if": {"properties": {"a": false}}, "then": {"required": ["b"]}}`,
+			`{"if": {"properties": {"a": true}}, "then": {"required": ["b"]}}`, "#/if/properties/a"},
+		{"in a oneOf branch",
+			`{"oneOf": [{"properties": {"a": false}}, {"required": ["b"]}]}`,
+			`{"oneOf": [{"properties": {"a": true}}, {"required": ["b"]}]}`, "#/oneOf/0/properties/a"},
+		{"a oneOf branch widened onto another branch's type",
+			`{"oneOf": [false, {"type": "string"}]}`,
+			`{"oneOf": [true, {"type": "string"}]}`, "#/oneOf/0"},
+		{"in a oneOf whose integer and number branches overlap",
+			`{"oneOf": [{"type": "integer", "propertyNames": false}, {"type": "number"}]}`,
+			`{"oneOf": [{"type": "integer", "propertyNames": true}, {"type": "number"}]}`, "#/oneOf/0/propertyNames"},
+		{"under contains",
+			`{"contains": {"properties": {"a": false}}, "maxContains": 1}`,
+			`{"contains": {"properties": {"a": true}}, "maxContains": 1}`, "#/contains/properties/a"},
+		{"$defs entry referenced under not",
+			`{"not": {"$ref": "#/$defs/A"}, "$defs": {"A": {"properties": {"a": false}}}}`,
+			`{"not": {"$ref": "#/$defs/A"}, "$defs": {"A": {"properties": {"a": true}}}}`, "#/$defs/A/properties/a"},
+		{"$defs entry referenced from a positive place and under not",
+			`{"properties": {"p": {"$ref": "#/$defs/A"}}, "not": {"$ref": "#/$defs/A"}, "$defs": {"A": {"properties": {"a": false}}}}`,
+			`{"properties": {"p": {"$ref": "#/$defs/A"}}, "not": {"$ref": "#/$defs/A"}, "$defs": {"A": {"properties": {"a": true}}}}`, "#/$defs/A/properties/a"},
+		{"$defs entry reached through another one referenced under not",
+			`{"not": {"$ref": "#/$defs/A"}, "$defs": {"A": {"$ref": "#/$defs/B"}, "B": {"properties": {"a": false}}}}`,
+			`{"not": {"$ref": "#/$defs/A"}, "$defs": {"A": {"$ref": "#/$defs/B"}, "B": {"properties": {"a": true}}}}`, "#/$defs/B/properties/a"},
+		{"additionalProperties under not",
+			`{"not": {"additionalProperties": false}}`,
+			`{"not": {"additionalProperties": true}}`, "#/not/additionalProperties"},
+		{"additionalProperties dropped in a oneOf branch",
+			`{"oneOf": [{"additionalProperties": false, "properties": {"a": {}}}, {"required": ["b"]}]}`,
+			`{"oneOf": [{"properties": {"a": {}}}, {"required": ["b"]}]}`, "#/oneOf/0/additionalProperties"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			found := compareSchemas("s", mustDecode(t, tc.old), mustDecode(t, tc.updated))
+			if len(found) != 1 || found[0].pointer != tc.pointer || !found[0].unclassified || !strings.Contains(found[0].kind, reason) {
+				t.Fatalf("want one unclassified refusal at %s naming %q; got %v", tc.pointer, reason, found)
+			}
+		})
+	}
+}
+
+// TestRunCompatReadsReferencesAcrossSchemaFiles judges a subschema by the
+// references the other compared schema files make into it: one widened in an
+// object another file references from a oneOf whose branches accept different
+// types passes, and one widened in a $defs entry another file references under
+// not is refused.
+func TestRunCompatReadsReferencesAcrossSchemaFiles(t *testing.T) {
+	const target = `{"type": "object", "properties": {"x": %s}, "$defs": {"A": {"properties": {"y": %s}}}}`
+	r := newGitRepo(t)
+	writeFile(t, r.dir, "json/target-v1beta1.schema.json", fmt.Sprintf(target, "false", "false"))
+	writeFile(t, r.dir, "json/negates-v1beta1.schema.json", `{"not": {"$ref": "target-v1beta1.schema.json#/$defs/A"}}`)
+	writeFile(t, r.dir, "json/nullable-v1beta1.schema.json", `{"oneOf": [{"$ref": "target-v1beta1.schema.json"}, {"type": "null"}]}`)
+	r.commit("schemas")
+	r.git("tag", "v0.1.0")
+	compat := func() (int, string) {
+		var out, errOut bytes.Buffer
+		code := run([]string{"compat", "-repo", r.dir}, &out, &errOut)
+		return code, out.String() + errOut.String()
+	}
+
+	writeFile(t, r.dir, "json/target-v1beta1.schema.json", fmt.Sprintf(target, "true", "false"))
+	if code, out := compat(); code != 0 {
+		t.Fatalf("widened where only the oneOf of different types references it: want exit 0; got %d\n%s", code, out)
+	}
+	writeFile(t, r.dir, "json/target-v1beta1.schema.json", fmt.Sprintf(target, "false", "true"))
+	want := "json/target-v1beta1.schema.json #/$defs/A/properties/y: schema changed from false to true where accepting more can make the schema accept less"
+	if code, out := compat(); code != 1 || !strings.Contains(out, want) {
+		t.Fatalf("widened in a $defs entry another file references under not: want exit 1 naming %q; got %d\n%s", want, code, out)
+	}
+}

@@ -16,9 +16,15 @@
 // carrying that API version, and refuses a removed or renamed property, a
 // property added to required, a narrowed type, a removed enum member, an added
 // or changed const or pattern, a tightened minimum, maximum or
-// additionalProperties, a removed $defs entry, and any other change it does not
-// classify as additive. It passes a changed description and an optional
-// property added where the object accepted no extra property under that name.
+// additionalProperties, a boolean subschema changed to false or from true, a
+// removed $defs entry, and any other change it does not classify as additive.
+// It passes a changed description, an optional property added where the object
+// accepted no extra property under that name, and a boolean subschema changed
+// from false or to true, except in a negative position, where accepting more
+// can make the schema accept less: under not, if or contains, in a oneOf whose
+// branches can accept a value of the same type, or in a subschema a $ref from
+// such a place reaches, from the same schema file or another compared one.
+// There a change to or from a boolean subschema is refused as unclassified.
 // It refuses an optional property added where the object accepted one before —
 // its additionalProperties absent, true or a schema, or the name matching one of
 // its patternProperties — because a document written before may already carry
