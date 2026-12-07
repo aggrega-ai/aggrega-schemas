@@ -600,6 +600,7 @@
         "classification": { "type": "string", "description": "How the finding was reached, where the condition distinguishes that." },
         "suggest": { "type": "string", "description": "The spelling the finding proposes, where the condition can name one — a near-miss on an identifier, for instance." },
         "keyPath": { "type": "string", "description": "The path through the document to the key the finding is about." },
+        "origin": { "type": "string", "description": "The plugin URI of the linter attachment that raised a publishing-conventions finding. Present only when more than one linter attachment ran, which is when a reader needs it to tell one attachment's finding from another's; absent on every other diagnostic." },
         "source": { "type": "string", "description": "What produced the finding." },
         "end_line": { "type": "integer", "description": "The line one past the end of the token the finding is about, so a client can render the whole token rather than a single character. Absent for a token spanning several lines." },
         "end_column": { "type": "integer", "description": "The column one past the end of the token the finding is about." }
