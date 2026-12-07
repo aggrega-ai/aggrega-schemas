@@ -27,7 +27,7 @@
       "else": {
         "required": ["containers"],
         "properties": {
-          "endpoint": false,
+          "endpoint": true,
           "port": false
         }
       }
