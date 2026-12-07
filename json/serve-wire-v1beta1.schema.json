@@ -2164,11 +2164,12 @@
     },
     "BuildPreviewResult": {
       "type": "object",
-      "description": "What a build would have written. Nothing was written, so there is no output directory to name.",
+      "description": "What a build would have written, and where. Nothing was written.",
       "required": ["files"],
       "additionalProperties": false,
       "properties": {
-        "files": { "type": ["array", "null"], "description": "The artifacts writing would have produced.", "items": { "type": "string" } },
+        "outputDirectory": { "type": "string", "description": "The directory a build of the same Release would write the artifacts into: the `outputDirectory` `aggrega/build` answers with when its request names no `outputParent`. Naming it creates nothing, so it need not exist yet." },
+        "files": { "type": ["array", "null"], "description": "The artifacts writing would have produced, as paths relative to the output directory.", "items": { "type": "string" } },
         "notices": { "type": "array", "description": "Anything the compile wants the caller to know that is neither a finding nor a failure.", "items": { "$ref": "#/$defs/BuildNotice" } }
       }
     },
