@@ -763,6 +763,7 @@
         "workspaceRoot": { "$ref": "#/$defs/WorkspaceRootSubject" },
         "workDoneToken": { "$ref": "#/$defs/ProgressToken" },
         "release": { "type": "string", "description": "The Release to compile, as a path relative to the workspace root." },
+        "outputParent": { "type": "string", "description": "The directory the output directory is created inside, as a path relative to the workspace root, read exactly as `aggrega/build` reads it: the answer's `outputDirectory` is the output directory beneath it, so this names the output directory's parent and never the output directory itself. Absent, or empty, names the output directory beneath the workspace root. An absolute path, or one that climbs out of the workspace, is refused as `aggrega/build` refuses it." },
         "autoPull": { "type": "boolean", "description": "Accepted on the wire and refused by the method: this request writes nothing, so it cannot fill a lockfile and remain what it says it is." },
         "policyInput": { "type": "string", "description": "The directory to write the payload each governance role hands a plugin attached there into, as a path relative to the workspace root — the files `aggrega build --dry-run --policy-input` writes, by the same names. Sent, they are the one thing this request writes; the output directory and the lockfile are left untouched. The answer's notices say how many were written and name each role written no file for. On a request that fails, the files written are on disk and that account is not in the reply: the error carries the refusal alone. An absolute path, or one that climbs out of the workspace, is refused." }
       }
@@ -2169,7 +2170,7 @@
       "required": ["files"],
       "additionalProperties": false,
       "properties": {
-        "outputDirectory": { "type": "string", "description": "The directory a build of the same Release would write the artifacts into: the `outputDirectory` `aggrega/build` answers with when its request names no `outputParent`. Naming it creates nothing, so it need not exist yet." },
+        "outputDirectory": { "type": "string", "description": "The directory a build of the same Release would write the artifacts into: the `outputDirectory` `aggrega/build` answers with when its request names the same `outputParent`, or none. Naming it creates nothing, so it need not exist yet." },
         "files": { "type": ["array", "null"], "description": "The artifacts writing would have produced, as paths relative to the output directory.", "items": { "type": "string" } },
         "notices": { "type": "array", "description": "Anything the compile wants the caller to know that is neither a finding nor a failure.", "items": { "$ref": "#/$defs/BuildNotice" } }
       }
