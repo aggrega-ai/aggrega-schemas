@@ -231,6 +231,7 @@
       "description": "The connections a component draws to the components it depends on, keyed by socket. Each socket lists its targets, or names each connection under an alias. A connection named under an alias may carry the developer's per-connection values and the attachments filling the slots the socket declares.",
       "patternProperties": {
         "^[a-zA-Z0-9_-]+$": {
+          "description": "One socket's connections: either a list of target names, or a map naming each connection under an alias, with its target and optional per-connection values and attachments.",
           "anyOf": [
             {
               "type": "array",
