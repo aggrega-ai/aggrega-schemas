@@ -387,6 +387,7 @@
       "description": "The Structural Topology - Developer Owned. Declares logical network edges and dependencies.",
       "patternProperties": {
         "^[a-zA-Z0-9_-]+$": {
+          "description": "One socket's connections: either a list of target names, or a map naming each connection under an alias, with its target and optional injection settings.",
           "anyOf": [
             {
               "type": "array",

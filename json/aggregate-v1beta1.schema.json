@@ -275,6 +275,7 @@
       "description": "The connections an attached Feature draws, keyed by a socket the Feature declares in its usesSchema. Each socket lists its targets, or names each connection under an alias. A connection a Feature draws carries no attachments of its own: a credential it needs fills a slot the Feature declares in its own featuresSchema and is attached beside the Feature.",
       "patternProperties": {
         "^[a-zA-Z0-9_-]+$": {
+          "description": "One socket's connections: either a list of target names, or a map naming each connection under an alias, with its target and optional per-connection values.",
           "anyOf": [
             {
               "type": "array",
