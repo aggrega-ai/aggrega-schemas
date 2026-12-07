@@ -122,6 +122,14 @@ func (c *comparer) inNegativePosition(pointer string) bool {
 	return c.negative[0].covers(c.file, pointer) || c.negative[1].covers(c.file, pointer)
 }
 
+// refuseInNegativePosition refuses, as unclassified, a change at pointer that
+// sits in a negative position, described by change: there accepting more can
+// make the schema accept less, and accepting less can do the same, so whether
+// the change narrows the schema is not decided here.
+func (c *comparer) refuseInNegativePosition(pointer, change string) {
+	c.unclassified(pointer, change+" where accepting more can make the schema accept less: under not, if or contains, in a oneOf whose branches can overlap, or reached by a $ref from there")
+}
+
 func (c *comparer) refuse(pointer, kind string) {
 	c.found = append(c.found, finding{schema: c.schema, pointer: pointer, kind: kind})
 }
@@ -157,6 +165,22 @@ func (c *comparer) node(pointer string, old, updated any) {
 			c.properties(pointer, oldMap, asMap(ov), asMap(nv))
 		case kw == "$defs":
 			c.defs(at, asMap(ov), asMap(nv))
+		case kw == "additionalProperties":
+			c.additionalProperties(at, ov, inOld, nv, inNew)
+		case schemaValued[kw]:
+			if inOld && inNew {
+				c.node(at, ov, nv)
+			} else {
+				c.unclassified(at, presenceChange(kw, inOld))
+			}
+		case schemaMapValued[kw]:
+			c.schemaMap(at, kw, ov, inOld, nv, inNew)
+		case schemaListValued[kw]:
+			c.schemaList(at, kw, ov, inOld, nv, inNew)
+		case c.inNegativePosition(pointer):
+			// Every classifier below judges a change by its direction, which
+			// holds only in a positive position.
+			c.refuseInNegativePosition(at, keywordChange(kw, ov, inOld, nv, inNew))
 		case kw == "required":
 			c.required(at, ov, nv)
 		case kw == "type":
@@ -171,34 +195,23 @@ func (c *comparer) node(pointer string, old, updated any) {
 			c.bound(at, kw, ov, inOld, nv, inNew, +1)
 		case kw == "maximum":
 			c.bound(at, kw, ov, inOld, nv, inNew, -1)
-		case kw == "additionalProperties":
-			c.additionalProperties(at, ov, inOld, nv, inNew)
-		case schemaValued[kw]:
-			if inOld && inNew {
-				c.node(at, ov, nv)
-			} else {
-				c.unclassified(at, presenceChange(kw, inOld))
-			}
-		case schemaMapValued[kw]:
-			c.schemaMap(at, kw, ov, inOld, nv, inNew)
-		case schemaListValued[kw]:
-			c.schemaList(at, kw, ov, inOld, nv, inNew)
 		default:
-			if inOld && inNew {
-				c.unclassified(at, fmt.Sprintf("%s changed from %s to %s", kw, render(ov), render(nv)))
-			} else {
-				c.unclassified(at, presenceChange(kw, inOld))
-			}
+			c.unclassified(at, keywordChange(kw, ov, inOld, nv, inNew))
 		}
 	}
 }
 
 // properties compares the properties keyword of the object at pointer, whose
-// old node is oldObject. A property only in updated is an added property; when
-// it is also added to required, the required comparison refuses it. When the
-// old object accepted an extra property under its name, a document written
-// before may already carry that name with a value the added property refuses,
-// so the addition is refused, at the object's pointer.
+// old node is oldObject. A removed property is refused wherever the object
+// sits. A property only in updated is an added property; when it is also added
+// to required, the required comparison refuses it. When the old object
+// accepted an extra property under its name, a document written before may
+// already carry that name with a value the added property refuses, so the
+// addition is refused, at the object's pointer. Where the object sits in a
+// negative position, an added property is refused whatever the old object
+// accepted, at the property's pointer: there an object that accepts a
+// property it refused before, or refuses a value it accepted, can make the
+// schema accept less.
 func (c *comparer) properties(object string, oldObject, old, updated map[string]any) {
 	pointer := object + "/properties"
 	for _, name := range sortedKeys(old) {
@@ -211,15 +224,20 @@ func (c *comparer) properties(object string, oldObject, old, updated map[string]
 		c.node(at, old[name], nv)
 	}
 	for _, name := range sortedKeys(updated) {
-		if _, ok := old[name]; ok || !acceptedExtra(oldObject, name) {
+		if _, ok := old[name]; ok {
 			continue
 		}
-		c.found = append(c.found, finding{
-			schema:  c.schema,
-			pointer: object,
-			kind:    fmt.Sprintf("property %q added where any extra property was accepted before", name),
-			added:   name,
-		})
+		switch {
+		case c.inNegativePosition(object):
+			c.refuseInNegativePosition(pointer+"/"+escapePointer(name), fmt.Sprintf("property %q added", name))
+		case acceptedExtra(oldObject, name):
+			c.found = append(c.found, finding{
+				schema:  c.schema,
+				pointer: object,
+				kind:    fmt.Sprintf("property %q added where any extra property was accepted before", name),
+				added:   name,
+			})
+		}
 	}
 }
 
@@ -381,7 +399,7 @@ func (c *comparer) booleanSchema(pointer, what string, old, updated any) bool {
 	case !oldIsBool && !newIsBool, !oldIsBool && !oldIsMap, !newIsBool && !newIsMap:
 		return false
 	case c.inNegativePosition(pointer):
-		c.unclassified(pointer, fmt.Sprintf("%s changed from %s to %s where accepting more can make the schema accept less: under not, if or contains, in a oneOf whose branches can overlap, or reached by a $ref from there", what, render(old), render(updated)))
+		c.refuseInNegativePosition(pointer, fmt.Sprintf("%s changed from %s to %s", what, render(old), render(updated)))
 	case oldIsBool && !oldBool:
 		// Nothing was accepted before, so nothing can be lost.
 	case newIsBool && newBool:
@@ -425,6 +443,15 @@ func (c *comparer) schemaList(pointer, kw string, old any, inOld bool, updated a
 	for i := range ol {
 		c.node(pointer+"/"+strconv.Itoa(i), ol[i], nl[i])
 	}
+}
+
+// keywordChange describes a change to the keyword kw: its old and new value
+// when both sides carry it, its addition or its removal otherwise.
+func keywordChange(kw string, old any, inOld bool, updated any, inNew bool) string {
+	if inOld && inNew {
+		return fmt.Sprintf("%s changed from %s to %s", kw, render(old), render(updated))
+	}
+	return presenceChange(kw, inOld)
 }
 
 func presenceChange(what string, wasPresent bool) string {

@@ -622,6 +622,170 @@ func TestCompareSchemasRefusesBooleanChangeInNegativePosition(t *testing.T) {
 	}
 }
 
+// TestCompareSchemasRefusesKeywordChangeInNegativePosition changes, per case,
+// one keyword a classifier judges by its direction, or adds one property,
+// where accepting more can make the schema accept less: under not, if or
+// contains, in a oneOf whose branches can overlap, or in a $defs entry a $ref
+// from such a place reaches. In the first case of each pair the subschema
+// accepts more, which a positive position passes, and the schema accepts less.
+// In the second the subschema accepts less, which a positive position refuses
+// as a narrowing; there it can also make the schema accept more, as a value
+// that matched two branches of the oneOf, or both the then and the else of the
+// if, now matches one. Each is refused as unclassified, at its pointer, naming
+// that reason, and as no added property an exceptions entry could admit.
+func TestCompareSchemasRefusesKeywordChangeInNegativePosition(t *testing.T) {
+	const reason = "where accepting more can make the schema accept less"
+	cases := []struct{ name, old, updated, pointer string }{
+		{"required entry dropped under not",
+			`{"not": {"required": ["a", "b"]}}`,
+			`{"not": {"required": ["a"]}}`, "#/not/required"},
+		{"required entry added in a oneOf branch",
+			`{"oneOf": [{"required": ["a"]}, {"required": ["b"]}]}`,
+			`{"oneOf": [{"required": ["a", "c"]}, {"required": ["b"]}]}`, "#/oneOf/0/required"},
+		{"type widened under not",
+			`{"not": {"type": "string"}}`,
+			`{"not": {"type": ["string", "number"]}}`, "#/not/type"},
+		{"type narrowed in a oneOf branch",
+			`{"oneOf": [{"type": ["string", "number"]}, {"minimum": 0}]}`,
+			`{"oneOf": [{"type": "string"}, {"minimum": 0}]}`, "#/oneOf/0/type"},
+		{"enum member added under not",
+			`{"not": {"enum": [1]}}`,
+			`{"not": {"enum": [1, 2]}}`, "#/not/enum"},
+		{"enum members removed in a oneOf branch",
+			`{"oneOf": [{"enum": [1, 2, 3]}, {"enum": [3, 4]}]}`,
+			`{"oneOf": [{"enum": [1]}, {"enum": [3, 4]}]}`, "#/oneOf/0/enum"},
+		{"const dropped under not",
+			`{"not": {"type": "integer", "const": 1}}`,
+			`{"not": {"type": "integer"}}`, "#/not/const"},
+		{"const changed inside if",
+			`{"if": {"properties": {"k": {"const": "a"}}, "required": ["k"]}, "then": {"required": ["x"]}, "else": {"required": ["y"]}}`,
+			`{"if": {"properties": {"k": {"const": "b"}}, "required": ["k"]}, "then": {"required": ["x"]}, "else": {"required": ["y"]}}`, "#/if/properties/k/const"},
+		{"pattern dropped under not",
+			`{"not": {"type": "string", "pattern": "^a"}}`,
+			`{"not": {"type": "string"}}`, "#/not/pattern"},
+		{"pattern added under contains",
+			`{"contains": {"type": "string"}, "maxContains": 1}`,
+			`{"contains": {"type": "string", "pattern": "^a"}, "maxContains": 1}`, "#/contains/pattern"},
+		{"minimum loosened under not",
+			`{"not": {"minimum": 5}}`,
+			`{"not": {"minimum": 3}}`, "#/not/minimum"},
+		{"maximum tightened in a oneOf branch",
+			`{"oneOf": [{"type": "integer", "maximum": 10}, {"type": "integer", "minimum": 8}]}`,
+			`{"oneOf": [{"type": "integer", "maximum": 6}, {"type": "integer", "minimum": 8}]}`, "#/oneOf/0/maximum"},
+		{"property added to a closed object under not",
+			`{"not": {"type": "object", "properties": {"a": {}}, "additionalProperties": false}}`,
+			`{"not": {"type": "object", "properties": {"a": {}, "b": {}}, "additionalProperties": false}}`, "#/not/properties/b"},
+		{"property added to an open object in a oneOf branch",
+			`{"oneOf": [{"properties": {"a": {"type": "string"}}}, {"required": ["c"]}]}`,
+			`{"oneOf": [{"properties": {"a": {"type": "string"}, "b": {"type": "integer"}}}, {"required": ["c"]}]}`, "#/oneOf/0/properties/b"},
+		{"enum member added in a $defs entry referenced under not",
+			`{"not": {"$ref": "#/$defs/A"}, "$defs": {"A": {"enum": [1]}}}`,
+			`{"not": {"$ref": "#/$defs/A"}, "$defs": {"A": {"enum": [1, 2]}}}`, "#/$defs/A/enum"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			found := compareSchemas("s", mustDecode(t, tc.old), mustDecode(t, tc.updated))
+			if len(found) != 1 || found[0].pointer != tc.pointer || !found[0].unclassified || found[0].added != "" || !strings.Contains(found[0].kind, reason) {
+				t.Fatalf("want one unclassified refusal at %s naming %q; got %v", tc.pointer, reason, found)
+			}
+		})
+	}
+}
+
+// TestJudgeRefusesAKeywordChangeAnotherFileReachesUnderNot adds an enum member
+// in a $defs entry: read alone the entry is positive and the change passes;
+// judged beside another schema file that references it under not, the change
+// is refused as unclassified, at its pointer.
+func TestJudgeRefusesAKeywordChangeAnotherFileReachesUnderNot(t *testing.T) {
+	target := judgement{
+		path:    "json/target-v1beta1.schema.json",
+		old:     mustDecode(t, `{"$defs": {"A": {"enum": [1]}}}`),
+		updated: mustDecode(t, `{"$defs": {"A": {"enum": [1, 2]}}}`),
+	}
+	if found := judge([]judgement{target}); len(found) != 0 {
+		t.Fatalf("read alone: want no finding; got %v", found)
+	}
+	negates := mustDecode(t, `{"not": {"$ref": "target-v1beta1.schema.json#/$defs/A"}}`)
+	found := judge([]judgement{{path: "json/negates-v1beta1.schema.json", old: negates, updated: negates}, target})
+	want := "json/target-v1beta1.schema.json #/$defs/A/enum: enum changed from [1] to [1,2] where accepting more can make the schema accept less"
+	if len(found) != 1 || !found[0].unclassified || !strings.HasPrefix(found[0].String(), want) {
+		t.Fatalf("referenced under not from another file: want one unclassified refusal starting %q; got %v", want, found)
+	}
+}
+
+// TestCompareSchemasOneOfWhoseBranchesCannotMatchTogether changes one branch of
+// a oneOf whose branches no value can match together, though both may accept
+// objects: one branch accepts only objects and one requires a property the
+// other cannot carry, or both require one whose const or enum values differ, or
+// the branches accept only const or enum values the other does not. Such a
+// oneOf accepts what its branches accept, so a branch that accepts more passes.
+// Where a value that is not an object could match both branches, where the
+// other branch accepts the property, where both can carry the same value of it,
+// or where the change itself lets one value match both branches, the change is
+// refused as unclassified, at its pointer.
+func TestCompareSchemasOneOfWhoseBranchesCannotMatchTogether(t *testing.T) {
+	const closed = `{"type": "object", "additionalProperties": false, "properties": {"y": {}}}`
+	accepted := []struct{ name, old, updated string }{
+		{"a branch requires a property the other's closed object lacks",
+			`{"oneOf": [{"type": "object", "required": ["k"], "properties": {"k": {}, "x": false}}, ` + closed + `]}`,
+			`{"oneOf": [{"type": "object", "required": ["k"], "properties": {"k": {}, "x": true}}, ` + closed + `]}`},
+		{"an enum member added there",
+			`{"oneOf": [{"type": "object", "required": ["k"], "properties": {"k": {}, "x": {"enum": [1]}}}, ` + closed + `]}`,
+			`{"oneOf": [{"type": "object", "required": ["k"], "properties": {"k": {}, "x": {"enum": [1, 2]}}}, ` + closed + `]}`},
+		{"a property added to that branch's closed object",
+			`{"oneOf": [{"type": "object", "required": ["k"], "additionalProperties": false, "properties": {"k": {}}}, ` + closed + `]}`,
+			`{"oneOf": [{"type": "object", "required": ["k"], "additionalProperties": false, "properties": {"k": {}, "z": {}}}, ` + closed + `]}`},
+		{"a branch requires a property the other declares false",
+			`{"oneOf": [{"type": "object", "required": ["k"], "properties": {"k": {}, "x": false}}, {"type": "object", "properties": {"k": false}}]}`,
+			`{"oneOf": [{"type": "object", "required": ["k"], "properties": {"k": {}, "x": true}}, {"type": "object", "properties": {"k": false}}]}`},
+		{"both require a property whose const values differ",
+			`{"oneOf": [{"type": "object", "required": ["kind"], "properties": {"kind": {"const": "a"}, "x": false}}, {"type": "object", "required": ["kind"], "properties": {"kind": {"const": "b"}}}]}`,
+			`{"oneOf": [{"type": "object", "required": ["kind"], "properties": {"kind": {"const": "a"}, "x": true}}, {"type": "object", "required": ["kind"], "properties": {"kind": {"const": "b"}}}]}`},
+		{"branches that are a $ref, told apart by enum values a $ref leads to",
+			`{"oneOf": [{"$ref": "#/$defs/A"}, {"$ref": "#/$defs/B"}], "$defs": {"A": {"type": "object", "required": ["m"], "properties": {"m": {"$ref": "#/$defs/M"}, "x": false}}, "B": {"type": "object", "required": ["m"], "properties": {"m": {"enum": ["c", "d"]}}}, "M": {"enum": ["a", "b"]}}}`,
+			`{"oneOf": [{"$ref": "#/$defs/A"}, {"$ref": "#/$defs/B"}], "$defs": {"A": {"type": "object", "required": ["m"], "properties": {"m": {"$ref": "#/$defs/M"}, "x": true}}, "B": {"type": "object", "required": ["m"], "properties": {"m": {"enum": ["c", "d"]}}}, "M": {"enum": ["a", "b"]}}}`},
+		{"branches whose enum values differ",
+			`{"oneOf": [{"enum": [1, 2], "maximum": 1}, {"enum": [3]}]}`,
+			`{"oneOf": [{"enum": [1, 2], "maximum": 2}, {"enum": [3]}]}`},
+	}
+	for _, tc := range accepted {
+		t.Run(tc.name, func(t *testing.T) {
+			if found := compareSchemas("s", mustDecode(t, tc.old), mustDecode(t, tc.updated)); len(found) != 0 {
+				t.Fatalf("want no finding; got %v", found)
+			}
+		})
+	}
+	const reason = "where accepting more can make the schema accept less"
+	refused := []struct{ name, old, updated, pointer string }{
+		{"the other branch accepts the property",
+			`{"oneOf": [{"type": "object", "required": ["k"], "properties": {"k": {}, "x": false}}, {"type": "object", "properties": {"y": {}}}]}`,
+			`{"oneOf": [{"type": "object", "required": ["k"], "properties": {"k": {}, "x": true}}, {"type": "object", "properties": {"y": {}}}]}`, "#/oneOf/0/properties/x"},
+		{"no branch accepts only objects",
+			`{"oneOf": [{"required": ["k"], "properties": {"k": {}, "x": false}}, {"additionalProperties": false, "properties": {"y": {}}}]}`,
+			`{"oneOf": [{"required": ["k"], "properties": {"k": {}, "x": true}}, {"additionalProperties": false, "properties": {"y": {}}}]}`, "#/oneOf/0/properties/x"},
+		{"both can carry the same const value",
+			`{"oneOf": [{"type": "object", "required": ["kind"], "properties": {"kind": {"const": "a"}, "x": false}}, {"type": "object", "required": ["kind"], "properties": {"kind": {"enum": ["a", "b"]}}}]}`,
+			`{"oneOf": [{"type": "object", "required": ["kind"], "properties": {"kind": {"const": "a"}, "x": true}}, {"type": "object", "required": ["kind"], "properties": {"kind": {"enum": ["a", "b"]}}}]}`, "#/oneOf/0/properties/x"},
+		{"1 and 1.0 are the same value",
+			`{"oneOf": [{"type": "object", "required": ["kind"], "properties": {"kind": {"const": 1}, "x": false}}, {"type": "object", "required": ["kind"], "properties": {"kind": {"const": 1.0}}}]}`,
+			`{"oneOf": [{"type": "object", "required": ["kind"], "properties": {"kind": {"const": 1}, "x": true}}, {"type": "object", "required": ["kind"], "properties": {"kind": {"const": 1.0}}}]}`, "#/oneOf/0/properties/x"},
+		{"the change lets one value match both branches",
+			`{"oneOf": [{"type": "object", "required": ["k"], "properties": {"k": {}}}, ` + closed + `]}`,
+			`{"oneOf": [{"type": "object", "required": ["k"], "properties": {"k": {}}}, {"type": "object", "additionalProperties": false, "properties": {"y": {}, "k": {}}}]}`, "#/oneOf/1/properties/k"},
+		{"branches whose enum values overlap",
+			`{"oneOf": [{"enum": [1, 2], "maximum": 1}, {"enum": [2, 3]}]}`,
+			`{"oneOf": [{"enum": [1, 2], "maximum": 2}, {"enum": [2, 3]}]}`, "#/oneOf/0/maximum"},
+	}
+	for _, tc := range refused {
+		t.Run(tc.name, func(t *testing.T) {
+			found := compareSchemas("s", mustDecode(t, tc.old), mustDecode(t, tc.updated))
+			if len(found) != 1 || found[0].pointer != tc.pointer || !found[0].unclassified || !strings.Contains(found[0].kind, reason) {
+				t.Fatalf("want one unclassified refusal at %s naming %q; got %v", tc.pointer, reason, found)
+			}
+		})
+	}
+}
+
 // TestRunCompatReadsReferencesAcrossSchemaFiles judges a subschema by the
 // references the other compared schema files make into it: one widened in an
 // object another file references from a oneOf whose branches accept different

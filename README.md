@@ -40,11 +40,19 @@ a boolean subschema changed to `false` or from `true`, a removed `$defs` entry,
 and any other change it does not classify as additive, naming the schema file,
 the JSON pointer and the kind of change. It passes a changed description, an
 optional property added where the object accepted no extra property under that
-name, and a boolean subschema changed from `false` or to `true`, except where
-accepting more can make the schema accept less: under `not`, `if` or
-`contains`, in a `oneOf` whose branches can accept a value of the same type, or
-in a subschema a `$ref` from such a place reaches, from the same schema file or
-another compared one. There a change to or from a boolean subschema is refused.
+name, and a change that accepts more: an enum member added, a type widened, an
+entry dropped from `required`, a `type`, `enum`, `const`, `pattern`, `minimum`
+or `maximum` dropped, a `minimum` or `maximum` loosened, a boolean subschema
+changed from `false` or to `true`. It does so only where accepting more makes
+the schema accept more. Under `not`, `if` or `contains`, in a branch of a
+`oneOf` whose branches can match the same value, or in a subschema a `$ref` from
+such a place reaches, from the same schema file or another compared one,
+accepting more can make the schema accept less: there every change to one of
+those keywords, and every added property, is refused. No value can match two
+branches of a `oneOf` when they accept different types, or different `const` or
+`enum` values, or when one of two branches accepts only objects and one requires
+a property the other cannot carry, or both require one whose `const` or `enum`
+values differ.
 It refuses an optional property added where the object accepted one before —
 its `additionalProperties` absent, `true` or a schema, or the name matching one
 of its `patternProperties` — because a document written before may already

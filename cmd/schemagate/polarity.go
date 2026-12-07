@@ -4,6 +4,8 @@
 package main
 
 import (
+	"encoding/json"
+	"math/big"
 	"path"
 	"strconv"
 	"strings"
@@ -14,9 +16,9 @@ import (
 // accepts less in the whole: not: false accepts every document, not: true none.
 // Under if, it moves which of then and else applies. Under contains, it can
 // count more matching items than maxContains allows. In a branch of a oneOf, it
-// can make a document match two branches, which oneOf refuses. Such a position
-// is negative here, and so is every subschema below one, and every subschema a
-// $ref made from one reaches.
+// can make a document match two branches, which oneOf refuses, unless no value
+// can match two of them. Such a position is negative here, and so is every
+// subschema below one, and every subschema a $ref made from one reaches.
 
 // reversingKeywords hold a subschema in a negative position.
 var reversingKeywords = map[string]bool{
@@ -151,26 +153,197 @@ func (r *positionReader) resolve(file, ref string) (string, string) {
 	return targetFile, pointer
 }
 
-// exclusive reports whether no value can match two of branches, because each
-// branch accepts only types no other branch accepts. Such a oneOf accepts what
-// its branches accept, as anyOf does, so its branches are positive.
+// exclusive reports whether no value can match two of branches. Such a oneOf
+// accepts what its branches accept, as anyOf does, so its branches are
+// positive.
 func (r *positionReader) exclusive(file string, branches []any) bool {
-	sets := make([]map[string]bool, len(branches))
-	for i, b := range branches {
-		set, known := r.types(file, b, map[string]bool{})
-		if !known {
-			return false
-		}
-		sets[i] = set
-	}
-	for i := range sets {
-		for j := i + 1; j < len(sets); j++ {
-			if overlap(sets[i], sets[j]) {
+	for i := range branches {
+		for j := i + 1; j < len(branches); j++ {
+			if !r.disjoint(file, branches[i], branches[j]) {
 				return false
 			}
 		}
 	}
 	return true
+}
+
+// disjoint reports whether no value can match both a and b, two subschemas in
+// file: each accepts only types the other does not, or only const or enum
+// values the other does not, or one accepts only objects and no object can
+// satisfy both, because one requires a property the other cannot carry, or
+// both require one whose const or enum values differ. Every keyword read here
+// constrains each value its subschema accepts, and any other keyword can only
+// narrow what a subschema accepts, so a disjointness found here holds whatever
+// else the two subschemas say.
+func (r *positionReader) disjoint(file string, a, b any) bool {
+	typesA, knownA := r.types(file, a, map[string]bool{})
+	typesB, knownB := r.types(file, b, map[string]bool{})
+	if knownA && knownB && !overlap(typesA, typesB) {
+		return true
+	}
+	valuesA, okA := r.values(file, a)
+	valuesB, okB := r.values(file, b)
+	if okA && okB && !shareValue(valuesA, valuesB) {
+		return true
+	}
+	if !(knownA && onlyObjects(typesA)) && !(knownB && onlyObjects(typesB)) {
+		// A value that is not an object meets neither required nor properties,
+		// so it could match both.
+		return false
+	}
+	fileA, objectA := r.shape(file, a)
+	fileB, objectB := r.shape(file, b)
+	if objectA == nil || objectB == nil {
+		return false
+	}
+	requiredA, requiredB := requiredNames(objectA), requiredNames(objectB)
+	for _, name := range requiredA {
+		if forbids(objectB, name) {
+			return true
+		}
+	}
+	for _, name := range requiredB {
+		if forbids(objectA, name) {
+			return true
+		}
+	}
+	propertiesA, propertiesB := asMap(objectA["properties"]), asMap(objectB["properties"])
+	for _, name := range requiredA {
+		if !containsString(requiredB, name) {
+			continue
+		}
+		valuesA, okA := r.values(fileA, propertiesA[name])
+		valuesB, okB := r.values(fileB, propertiesB[name])
+		if okA && okB && !shareValue(valuesA, valuesB) {
+			return true
+		}
+	}
+	return false
+}
+
+// shape returns the object subschema node reads as, and the file it sits in: a
+// subschema that is a $ref and nothing else besides annotations reads as the
+// subschema the $ref leads to. It returns nil for a boolean schema, for a $ref
+// that leads to no subschema, and for a cycle of such references.
+func (r *positionReader) shape(file string, node any) (string, map[string]any) {
+	seen := map[string]bool{}
+	for {
+		m, ok := node.(map[string]any)
+		if !ok {
+			return file, nil
+		}
+		ref, isRef := m["$ref"].(string)
+		if !isRef || !onlyReference(m) {
+			return file, m
+		}
+		targetFile, target := r.resolve(file, ref)
+		key := targetFile + target
+		if seen[key] {
+			return file, nil
+		}
+		seen[key] = true
+		next, ok := nodeAt(r.docs[targetFile], target)
+		if !ok {
+			return file, nil
+		}
+		file, node = targetFile, next
+	}
+}
+
+// onlyReference reports whether a subschema carries no keyword but $ref and
+// annotations.
+func onlyReference(m map[string]any) bool {
+	for _, kw := range sortedKeys(m) {
+		if kw != "$ref" && !isAnnotation(kw) {
+			return false
+		}
+	}
+	return true
+}
+
+// values returns the values a subschema in file accepts at most, read from its
+// const or its enum, and whether it names them.
+func (r *positionReader) values(file string, node any) ([]any, bool) {
+	_, m := r.shape(file, node)
+	if m == nil {
+		return nil, false
+	}
+	if v, ok := m["const"]; ok {
+		return []any{v}, true
+	}
+	if list, ok := m["enum"].([]any); ok {
+		return list, true
+	}
+	return nil, false
+}
+
+// forbids reports whether an object subschema refuses every object carrying a
+// property under name: it declares that property false, or declares no such
+// property and accepts no extra one under that name.
+func forbids(object map[string]any, name string) bool {
+	if p, declared := asMap(object["properties"])[name]; declared {
+		return p == false
+	}
+	return !acceptedExtra(object, name)
+}
+
+func requiredNames(object map[string]any) []string {
+	var names []string
+	for _, v := range asList(object["required"]) {
+		if s, ok := v.(string); ok {
+			names = append(names, s)
+		}
+	}
+	return names
+}
+
+func onlyObjects(types map[string]bool) bool {
+	return len(types) == 1 && types["object"]
+}
+
+// shareValue reports whether a value of one list may equal a value of the
+// other.
+func shareValue(a, b []any) bool {
+	for _, x := range a {
+		for _, y := range b {
+			if !surelyDifferent(x, y) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// surelyDifferent reports whether two JSON values, decoded with their numbers
+// as written, can be told unequal: values of different JSON types, two strings
+// or two booleans that differ, or two numbers of different value, so that 1 and
+// 1.0 are equal. Two arrays or two objects are not told apart.
+func surelyDifferent(x, y any) bool {
+	switch a := x.(type) {
+	case string:
+		b, ok := y.(string)
+		return !ok || a != b
+	case bool:
+		b, ok := y.(bool)
+		return !ok || a != b
+	case json.Number:
+		b, ok := y.(json.Number)
+		if !ok {
+			return true
+		}
+		ra, okA := new(big.Rat).SetString(a.String())
+		rb, okB := new(big.Rat).SetString(b.String())
+		return okA && okB && ra.Cmp(rb) != 0
+	case nil:
+		return y != nil
+	case []any:
+		_, ok := y.([]any)
+		return !ok
+	case map[string]any:
+		_, ok := y.(map[string]any)
+		return !ok
+	}
+	return false
 }
 
 // types returns the JSON types a subschema in file can accept, read from its
