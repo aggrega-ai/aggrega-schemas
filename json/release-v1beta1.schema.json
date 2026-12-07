@@ -328,7 +328,7 @@
               "properties": {
                 "type": {
                   "type": "string",
-                  "description": "The URI of the Feature. Required for Release-only features (Operator-injected). Must match the Aggregate's type if both declare it."
+                  "description": "The URI of the Feature. Required on every boundary attachment: a boundary attachment inherits no type, so one that omits it or writes an empty string is refused."
                 },
                 "description": {
                   "type": "string",

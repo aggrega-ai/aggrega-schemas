@@ -403,7 +403,7 @@
         },
         "description": {
           "type": "string",
-          "description": "Optional documentation describing this component instance's role in the application. Carried through to the IR graph."
+          "description": "Optional documentation describing this component instance's role in the Aggregate. Carried through to the IR graph."
         },
         "annotations": {
           "type": "object",

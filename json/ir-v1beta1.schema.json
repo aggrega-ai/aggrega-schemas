@@ -317,7 +317,7 @@
       "properties": {
         "description": {
           "type": "string",
-          "description": "Optional developer-authored documentation describing this component instance's role in the application. Carried through from the Aggregate for rendering and for lint diagnostics."
+          "description": "Optional developer-authored documentation describing this component instance's role in the Aggregate. Carried through from the Aggregate for rendering and for lint diagnostics."
         },
         "labels": {
           "type": "object",
@@ -441,7 +441,7 @@
         },
         "origin_feature": {
           "type": "string",
-          "description": "If this edge was autonomously declared by a Feature (including credential Features labeled feature.aggrega.ai/kind: secret), this identifies the Feature type URI. Allows Wasm plugins to isolate their own topology."
+          "description": "If this edge was autonomously declared by a Feature (including credential Features labeled feature.aggrega.ai/kind: secret), this identifies the Feature type URI; an attachment that a Release entry configures records the type the attachment carries once the Aggregate's and the Release's entries are merged, so a Release entry that writes no type records the type it inherits from the Aggregate's attachment. Allows Wasm plugins to isolate their own topology."
         },
         "origin_feature_instance": {
           "type": "string",
@@ -449,7 +449,7 @@
         },
         "origin_release": {
           "type": "boolean",
-          "description": "True when this edge was created by a Release wiring a declared-but-unbound socket to an existing component. Marks edge AUTHORSHIP, not configuration: a developer-declared edge that a Release merely supplied infra for stays Aggregate-origin (origin_release unset; its Release infra appears in the edge's infra map). origin_feature set => Feature-origin; origin_release true => Release-origin; neither => Aggregate-origin."
+          "description": "True when this edge was created by a Release wiring a declared-but-unbound socket to an existing component. Marks edge AUTHORSHIP, not configuration: a developer-declared edge that a Release merely supplied infra for stays Aggregate-origin (origin_release unset; its Release infra appears in the edge's infra map). origin_feature or origin_feature_instance set (an edge an attachment draws) => Feature-origin; origin_release true => Release-origin; neither => Aggregate-origin."
         },
         "values": {
           "type": "object",
