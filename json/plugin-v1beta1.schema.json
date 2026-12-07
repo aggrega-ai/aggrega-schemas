@@ -292,7 +292,7 @@
             "contract": {
               "type": "object",
               "additionalProperties": false,
-              "description": "The provider's self-declared render-behavior contract: the input kinds it renders, how it assembles a dispatch group's per-node output and which directories that output sits under, the template-delimiter pair it applies to imported artifact files, whether one loaded instance may serve every crossing, whether it wires cross-boundary edges, whether it honours omit entries, whether it accepts the files a Recipe contributes to its boundary's shared output, and which files its ecosystem never ships beside a source. It is the publish-time record of the provider plugin's self-report, which the host cross-checks against that self-report at publish and at load. Absent declares no render-behavior contract, and the cross-check compares only the per-export claims.",
+              "description": "The provider's self-declared render-behavior contract: the input kinds it renders, how it assembles a dispatch group's per-node output and which directories that output sits under, the template-delimiter pair it applies to artifact bodies, inline or imported, whether one loaded instance may serve every crossing, whether it wires cross-boundary edges, whether it honours omit entries, whether it accepts the files a Recipe contributes to its boundary's shared output, and which files its ecosystem never ships beside a source. It is the publish-time record of the provider plugin's self-report, which the host cross-checks against that self-report at publish and at load. Absent declares no render-behavior contract, and the cross-check compares only the per-export claims.",
               "properties": {
                 "inputKinds": {
                   "type": "object",
@@ -323,7 +323,7 @@
                   "x-aggrega-go-type": "*PluginArtifactDelimiters",
                   "additionalProperties": false,
                   "required": ["left", "right"],
-                  "description": "The Go-template delimiter pair the plugin applies to imported artifact files. Absent means the default `{{`/`}}` pair; a plugin whose target syntax collides with that pair declares an alternate pair here.",
+                  "description": "The Go-template delimiter pair the plugin applies to artifact bodies, written inline or imported from a file. Absent means the default `{{`/`}}` pair; a plugin whose target syntax collides with that pair declares an alternate pair here.",
                   "properties": {
                     "left": {
                       "type": "string",
