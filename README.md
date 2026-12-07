@@ -44,11 +44,11 @@ name, and a boolean subschema changed from `false` or to `true`, except where
 accepting more can make the schema accept less: under `not`, `if` or
 `contains`, in a `oneOf` whose branches can accept a value of the same type, or
 in a subschema a `$ref` from such a place reaches, from the same schema file or
-another one. There a change to or from a boolean subschema is refused. It
-refuses an optional property added where the object accepted one before — its
-`additionalProperties` absent, `true` or a schema, or the name matching one of
-its `patternProperties` — because a document written before may already carry
-that name with a value the new property refuses.
+another compared one. There a change to or from a boolean subschema is refused.
+It refuses an optional property added where the object accepted one before —
+its `additionalProperties` absent, `true` or a schema, or the name matching one
+of its `patternProperties` — because a document written before may already
+carry that name with a value the new property refuses.
 A schema whose API version no release carries yet is compared with nothing and
 passes, saying so; a clone with no release tag at all is not judged. Development
 happens on `main`, and a fix to a released version on a `release/vX.Y` branch cut
