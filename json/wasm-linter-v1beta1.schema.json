@@ -50,6 +50,11 @@
           "type": "object",
           "x-aggrega-go-type": "json.RawMessage"
         },
+        "implemented_feature": {
+          "description": "Parsed structure of the Feature a linted FeatureRecipe names in spec.implements, as JSON. It is a related entity of a DIFFERENT kind from the one being linted, as implemented_component is for a Recipe: this carries the Feature whose declared contract the FeatureRecipe realizes. Present only when the host supplies it; omitted otherwise. An absent value means the comparison is unavailable, not that the contract is empty: a rule that reads this field emits no finding when it is absent.",
+          "type": "object",
+          "x-aggrega-go-type": "json.RawMessage"
+        },
         "release": {
           "description": "Parsed structure of the Release a release-scoped lint names, with its extends chain folded in, so a child Release carries what it inherits from its base. The host converts it from YAML to JSON as it does proposed. Its spec.parameters block holds the values that fulfil the Aggregate's parameters, so it is removed whole before the Release is handed over: a parameter's value can be the credential itself, no rule reads the block, and so no parameter value reaches a linter plugin through this field. Present only on the input of a rule that reads a whole Release, where proposed is the Aggregate this Release deploys, with its parameter values removed as proposed describes; omitted on every other input.",
           "type": "object",
