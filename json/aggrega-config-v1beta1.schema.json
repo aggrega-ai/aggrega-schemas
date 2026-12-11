@@ -153,11 +153,8 @@
             "type": "object",
             "additionalProperties": false,
             "required": ["uri"],
-            "anyOf": [
-              { "required": ["timeoutMs"] },
-              { "required": ["maxMemoryPages"] }
-            ],
-            "description": "The runtime limits one plugin runs under in this workspace. It names the plugin in `uri` and sets `timeoutMs`, `maxMemoryPages` or both.",
+            "minProperties": 2,
+            "description": "The runtime limits one plugin runs under in this workspace. It names the plugin in `uri` and sets `timeoutMs`, `maxMemoryPages` or both: an entry setting neither is refused.",
             "properties": {
               "uri": {
                 "type": "string",
