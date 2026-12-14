@@ -177,7 +177,30 @@
         "runtime_append": {
           "type": "array",
           "default": [],
-          "items": { "$ref": "#/properties/plugins/properties/runtime/items" },
+          "$comment": "The entries of this list are declared in place and kept equal to the entries of plugins.runtime: a test in this repository fails when the two item schemas differ.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["uri"],
+            "minProperties": 2,
+            "description": "The runtime limits one plugin runs under in this workspace. It names the plugin in `uri` and sets `timeoutMs`, `maxMemoryPages` or both: an entry setting neither is refused.",
+            "properties": {
+              "uri": {
+                "type": "string",
+                "description": "The plugin's bare identity: the Plugin entity's `metadata.pluginType` and `metadata.name` joined by a slash, e.g. `provider/helm` or `linter/publishing`, with an optional trailing `:version` in the same three forms as a version pin (bare, exact `:1.0.0`, or major-compatible range `:^1.0.0`). Without a version the entry applies to every version of the plugin; with one, only to the versions it admits. A plugin the compiler carries inside it runs at the compiler's own version."
+              },
+              "timeoutMs": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The cap on how long the plugin's own code may run during one call, in milliseconds, measured as a Plugin entity's `spec.runtime.timeoutMs` is. It replaces the Plugin entity's value for this plugin, above or below it; left out, the entity's value applies, or the platform default where the entity sets none."
+              },
+              "maxMemoryPages": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The cap on the plugin's linear memory in Wasm pages (64 KiB per page), as a Plugin entity's `spec.runtime.maxMemoryPages` is. It replaces the Plugin entity's value for this plugin, above or below it; left out, the entity's value applies, or the platform default where the entity sets none."
+              }
+            }
+          },
           "description": "Append-only addition to the effective `runtime` list, with the same entries. Entries here are added onto the list that results from the cascade at each precedence layer, so a nearer file, such as a CI-owned overlay, can set the limits of one plugin without replacing the limits a farther file set for others. Where two files name the same plugin identity, the entry in the file read later in the cascade replaces the earlier one as a whole, at whatever version either pins: it is not merged field by field, so an entry states every limit it wants. A file may not name one plugin twice across `runtime` and `runtime_append`; that is refused when the file loads."
         }
       }
