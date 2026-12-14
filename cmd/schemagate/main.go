@@ -35,9 +35,20 @@
 // It refuses an optional property added where the object accepted one before —
 // its additionalProperties absent, true or a schema, or the name matching one of
 // its patternProperties — because a document written before may already carry
-// that name with a value the new property refuses. A schema whose API version
-// no release carries yet is compared with nothing and passes, saying so; a
-// repository with no release tag at all is not judged.
+// that name with a value the new property refuses.
+//
+// A subschema that carries only a $ref to a place in its own file, and
+// annotations, is compared as the subschema it leads to, so an inline subschema
+// replaced by a $ref to an equal $defs entry, or a $ref moved to another equal
+// entry, passes, and a change in the entry is refused at the entry's pointer in
+// the updated file. A pair spelled alike is compared where it leads, in each
+// file, rather than followed from here, and a definition that reaches itself is
+// compared once. A $ref into another file, or to a place its file lacks, is
+// judged as a keyword: a $ref changed from one target to another is refused as
+// unclassified.
+//
+// A schema whose API version no release carries yet is compared with nothing and
+// passes, saying so; a repository with no release tag at all is not judged.
 //
 // compat-exceptions.json, at the root of the judged schemas (read from the index
 // under -staged, from the working tree otherwise, or from the file -exceptions

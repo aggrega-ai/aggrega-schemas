@@ -815,3 +815,81 @@ func TestRunCompatReadsReferencesAcrossSchemaFiles(t *testing.T) {
 		t.Fatalf("widened in a $defs entry another file references under not: want exit 1 naming %q; got %d\n%s", want, code, out)
 	}
 }
+
+// TestCompareSchemasReadsThroughALocalReference requires a subschema that is
+// only a $ref to a place in its own file to be compared as the subschema it
+// leads to, and each finding to name the place in the updated file where the
+// change is made.
+func TestCompareSchemasReadsThroughALocalReference(t *testing.T) {
+	const entry = `{"type": "object", "properties": {"a": {"type": "string"}, "b": {"type": "integer"}}}`
+	const entryRequiring = `{"type": "object", "required": ["a"], "properties": {"a": {"type": "string"}, "b": {"type": "integer"}}}`
+	doc := func(items, defs string) string {
+		return `{"type": "object", "properties": {"list": {"type": "array", "items": ` + items + `}}, "$defs": {` + defs + `}}`
+	}
+	type want struct {
+		pointer, kind string
+		unclassified  bool
+	}
+	cases := []struct {
+		name         string
+		old, updated string
+		want         []want
+	}{
+		{
+			"an inline subschema replaced by a $ref to an equal entry",
+			doc(entry, `"E": `+entry),
+			doc(`{"$ref": "#/$defs/E"}`, `"E": `+entry),
+			nil,
+		},
+		{
+			"a $ref to an entry that adds a required member",
+			doc(entry, `"E": `+entryRequiring),
+			doc(`{"$ref": "#/$defs/E"}`, `"E": `+entryRequiring),
+			[]want{{pointer: "#/$defs/E/required", kind: `"a" added to required`}},
+		},
+		{
+			"a $ref moved between two equal entries",
+			doc(`{"$ref": "#/$defs/A"}`, `"A": `+entry+`, "B": `+entry),
+			doc(`{"$ref": "#/$defs/B"}`, `"A": `+entry+`, "B": `+entry),
+			nil,
+		},
+		{
+			"a definition that reaches itself",
+			doc(`{"$ref": "#/$defs/A"}`, `"A": {"properties": {"next": {"$ref": "#/$defs/A"}}}, "B": {"properties": {"next": {"$ref": "#/$defs/B"}}}`),
+			doc(`{"$ref": "#/$defs/B"}`, `"A": {"properties": {"next": {"$ref": "#/$defs/A"}}}, "B": {"properties": {"next": {"$ref": "#/$defs/B"}}}`),
+			nil,
+		},
+		{
+			"a $ref into another file is judged as a keyword",
+			doc(`{"type": "string"}`, `"E": `+entry),
+			doc(`{"$ref": "other-v1beta1.schema.json#/$defs/E"}`, `"E": `+entry),
+			[]want{{pointer: "#/properties/list/items/$ref", kind: "$ref added", unclassified: true}},
+		},
+		{
+			"a $ref to a missing place is judged as a keyword",
+			doc(`{"type": "string"}`, `"E": `+entry),
+			doc(`{"$ref": "#/$defs/Missing"}`, `"E": `+entry),
+			[]want{{pointer: "#/properties/list/items/$ref", kind: "$ref added", unclassified: true}},
+		},
+		{
+			"a $ref reached from under not whose target changes a keyword",
+			`{"not": {"$ref": "#/$defs/A"}, "$defs": {"A": {"maxLength": 5}, "B": {"maxLength": 10}}}`,
+			`{"not": {"$ref": "#/$defs/B"}, "$defs": {"A": {"maxLength": 5}, "B": {"maxLength": 10}}}`,
+			[]want{{pointer: "#/$defs/B/maxLength", kind: "maxLength changed from 5 to 10", unclassified: true}},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			found := compareSchemas("thing-v1beta1.schema.json", mustDecode(t, tc.old), mustDecode(t, tc.updated))
+			if len(found) != len(tc.want) {
+				t.Fatalf("want %d findings %v; got %d: %v", len(tc.want), tc.want, len(found), found)
+			}
+			for i, w := range tc.want {
+				f := found[i]
+				if f.pointer != w.pointer || !strings.Contains(f.kind, w.kind) || f.unclassified != w.unclassified {
+					t.Fatalf("finding %d: want %+v; got %+v", i, w, f)
+				}
+			}
+		})
+	}
+}

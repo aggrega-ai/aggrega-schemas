@@ -102,7 +102,13 @@ func compareSchemas(schema string, old, updated any) []finding {
 // oldNegative and newNegative hold the negative positions of the old and the
 // updated set, keyed by file name, schema's own name among them.
 func compareWithin(schema string, old, updated any, oldNegative, newNegative negativePositions) []finding {
-	c := &comparer{schema: schema, file: path.Base(schema), negative: [2]negativePositions{oldNegative, newNegative}}
+	c := &comparer{
+		schema:   schema,
+		file:     path.Base(schema),
+		negative: [2]negativePositions{oldNegative, newNegative},
+		docs:     [2]any{old, updated},
+		followed: map[[2]string]bool{},
+	}
 	c.node("#", old, updated)
 	return c.found
 }
@@ -114,12 +120,43 @@ type comparer struct {
 	// the old and of the updated schema set.
 	file     string
 	negative [2]negativePositions
+	// docs holds the old and the updated document, in which a $ref to a place
+	// in its own file is resolved.
+	docs [2]any
+	// through holds, innermost last, each $ref the comparison is reading
+	// through: the pointer the comparison stands at, and where the two
+	// subschemas compared there sit in the old and in the updated document.
+	through []followedReference
+	// followed holds each pair of places, in the old and in the updated
+	// document, the comparison has reached through a $ref, so that a
+	// definition reaching itself is compared once.
+	followed map[[2]string]bool
+}
+
+// followedReference is one $ref the comparison reads through: at pointer it
+// compares the subschema at at[0] in the old document with the one at at[1] in
+// the updated document.
+type followedReference struct {
+	pointer string
+	at      [2]string
+}
+
+// place returns where the subschema the comparison stands at, at pointer, sits
+// in the old (side 0) or in the updated (side 1) document.
+func (c *comparer) place(side int, pointer string) string {
+	for i := len(c.through) - 1; i >= 0; i-- {
+		t := c.through[i]
+		if pointer == t.pointer || strings.HasPrefix(pointer, t.pointer+"/") {
+			return t.at[side] + pointer[len(t.pointer):]
+		}
+	}
+	return pointer
 }
 
 // inNegativePosition reports whether the subschema at pointer is in a negative
 // position in the old or in the updated schema.
 func (c *comparer) inNegativePosition(pointer string) bool {
-	return c.negative[0].covers(c.file, pointer) || c.negative[1].covers(c.file, pointer)
+	return c.negative[0].covers(c.file, c.place(0, pointer)) || c.negative[1].covers(c.file, c.place(1, pointer))
 }
 
 // refuseInNegativePosition refuses, as unclassified, a change at pointer that
@@ -130,17 +167,23 @@ func (c *comparer) refuseInNegativePosition(pointer, change string) {
 	c.unclassified(pointer, change+" where accepting more can make the schema accept less: under not, if or contains, in a oneOf whose branches can overlap, or reached by a $ref from there")
 }
 
+// refuse and unclassified record a finding at the place in the updated
+// document the comparison stands at, pointer, which is where the change is
+// made.
 func (c *comparer) refuse(pointer, kind string) {
-	c.found = append(c.found, finding{schema: c.schema, pointer: pointer, kind: kind})
+	c.found = append(c.found, finding{schema: c.schema, pointer: c.place(1, pointer), kind: kind})
 }
 
 func (c *comparer) unclassified(pointer, kind string) {
-	c.found = append(c.found, finding{schema: c.schema, pointer: pointer, kind: kind, unclassified: true})
+	c.found = append(c.found, finding{schema: c.schema, pointer: c.place(1, pointer), kind: kind, unclassified: true})
 }
 
 // node compares two schema nodes found at the same pointer.
 func (c *comparer) node(pointer string, old, updated any) {
 	if reflect.DeepEqual(old, updated) {
+		return
+	}
+	if c.throughReference(pointer, old, updated) {
 		return
 	}
 	oldMap, oldIsMap := old.(map[string]any)
@@ -201,6 +244,58 @@ func (c *comparer) node(pointer string, old, updated any) {
 	}
 }
 
+// throughReference compares old and updated, the subschemas at pointer, as the
+// subschemas they lead to when either is a $ref to a place in its own document
+// carrying nothing else but annotations, and reports whether it did. Such a
+// subschema accepts exactly what the one it leads to accepts, so a subschema
+// replaced by a $ref to an equal $defs entry, or a $ref moved to an equal
+// entry, changes nothing a document can fail. Two such references spelled
+// alike lead to one place in each document, where that subschema is compared
+// in its own right, so they are not followed; a $ref into another file, or to
+// a place its document lacks, is not followed either, and is judged as a
+// keyword.
+func (c *comparer) throughReference(pointer string, old, updated any) bool {
+	refs := [2]string{localReference(old), localReference(updated)}
+	if refs[0] == refs[1] {
+		return false
+	}
+	nodes := [2]any{old, updated}
+	at := [2]string{c.place(0, pointer), c.place(1, pointer)}
+	for side, ref := range refs {
+		if ref == "" {
+			continue
+		}
+		target, ok := nodeAt(c.docs[side], ref)
+		if !ok {
+			return false
+		}
+		nodes[side], at[side] = target, ref
+	}
+	if c.followed[at] {
+		return true
+	}
+	c.followed[at] = true
+	c.through = append(c.through, followedReference{pointer: pointer, at: at})
+	c.node(pointer, nodes[0], nodes[1])
+	c.through = c.through[:len(c.through)-1]
+	return true
+}
+
+// localReference returns the JSON pointer the $ref of node names in node's own
+// document when node carries nothing but that $ref and annotations, and the
+// empty string otherwise.
+func localReference(node any) string {
+	m, ok := node.(map[string]any)
+	if !ok || !onlyReference(m) {
+		return ""
+	}
+	ref, _ := m["$ref"].(string)
+	if ref != "#" && !strings.HasPrefix(ref, "#/") {
+		return ""
+	}
+	return ref
+}
+
 // properties compares the properties keyword of the object at pointer, whose
 // old node is oldObject. A removed property is refused wherever the object
 // sits. A property only in updated is an added property; when it is also added
@@ -233,7 +328,7 @@ func (c *comparer) properties(object string, oldObject, old, updated map[string]
 		case acceptedExtra(oldObject, name):
 			c.found = append(c.found, finding{
 				schema:  c.schema,
-				pointer: object,
+				pointer: c.place(1, object),
 				kind:    fmt.Sprintf("property %q added where any extra property was accepted before", name),
 				added:   name,
 			})
