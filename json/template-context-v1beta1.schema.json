@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://aggrega.ai/schemas/template-context-v1beta1.schema.json",
     "title": "Aggrega Template Context",
-    "description": "The view the compiler assembles and passes to Recipe and FeatureRecipe templates while it renders. When rendering an attachment FeatureRecipe the compiler additionally populates .attachment_name and .inject with the attachment-scoped context, .context.render_facts with what its host's provider reported about the host's render, and, on the templates that produce the attachment's own resources, .context.used_by with the components that use its host. For a boundary-scope FeatureRecipe (spec.executionScope: boundary), the templates it runs once for the boundary — its locals, provides, source, valuesMapping, artifacts and pipeline steps among them — find the .context, .workload, .attachment_name, .inject, and .inject_raw pillars absent and a .boundary.* pillar populated instead — see the boundary block at the bottom of properties; its injectMapping runs once for each component the attachment reaches, in that component's context, so it reads .context.* and .attachment_name, and .boundary is not set there. This is NOT persisted to disk; it exists only in compiler memory during rendering. This schema documents the contract between the compiler and Ops template authors.\n\nBase-rendering stage availability, in the order the stages run:\n  Provides evaluation (locals preamble, then provides): node-local pillars only. A locals entry reads the entries above it in its own block; a provides template reads the node's whole resolved .locals. Self-reference banned (no provides entry reads another).\n  Source resolution (locals publication + source eval): all pillars; .source and .workload absent. Those locals are published onto .locals here, then source: is evaluated against them.\n  Values mapping (valuesMapping): all pillars + .source; .workload absent.\n  Workload synthesis (workload eval): all pillars + .source; .workload being evaluated (absent from self-reference).\n  Artifact evaluation (artifacts): all pillars + .source + .workload (fullest context).",
+    "description": "The view the compiler assembles and passes to Recipe and FeatureRecipe templates while it renders. When rendering an attachment FeatureRecipe the compiler additionally populates .attachment_name and .inject with the attachment-scoped context, .context.render_facts with what its host's provider reported about the host's render, and, on the templates that produce the attachment's own resources, .context.used_by with the components that use its host. Where the host's Recipe declares components, .context.components describes each of them on the templates that carry .context.render_facts. For a boundary-scope FeatureRecipe (spec.executionScope: boundary), the templates it runs once for the boundary — its locals, provides, source, valuesMapping, artifacts and pipeline steps among them — find the .context, .workload, .attachment_name, .inject, and .inject_raw pillars absent and a .boundary.* pillar populated instead — see the boundary block at the bottom of properties; its injectMapping runs once for each component the attachment reaches, in that component's context, so it reads .context.* and .attachment_name, and .boundary is not set there. This is NOT persisted to disk; it exists only in compiler memory during rendering. This schema documents the contract between the compiler and Ops template authors.\n\nBase-rendering stage availability, in the order the stages run:\n  Provides evaluation (locals preamble, then provides): node-local pillars only. A locals entry reads the entries above it in its own block; a provides template reads the node's whole resolved .locals. Self-reference banned (no provides entry reads another).\n  Source resolution (locals publication + source eval): all pillars; .source and .workload absent. Those locals are published onto .locals here, then source: is evaluated against them.\n  Values mapping (valuesMapping): all pillars + .source; .workload absent.\n  Workload synthesis (workload eval): all pillars + .source; .workload being evaluated (absent from self-reference).\n  Artifact evaluation (artifacts): all pillars + .source + .workload (fullest context).",
     "type": "object",
     "required": [
       "context",
@@ -113,6 +113,13 @@
             "description": "The components that use this one: one entry per uses connection another component makes to it, in the order the connecting components are written and then the order of each one's own uses entries. A component connecting twice appears twice. Read only by a FeatureRecipe attached to the component, and only in the templates that produce the attachment's own resources — its valuesMapping, workload and artifacts. It is absent from the component's own Recipe templates, from an injectMapping and from a pipeline step's with and when, because the output of each of those can land in the component's own rendered output, which stays the same whoever connects to it. Each entry is a list item rather than a key, so a template ranging it meets the callers in that order.",
             "items": {
               "$ref": "#/$defs/inbound_edge"
+            }
+          },
+          "components": {
+            "type": "object",
+            "description": "The components the Recipe of this component declares under spec.components, keyed by name. Present, like .context.render_facts, on every template of a FeatureRecipe attached to the component — its valuesMapping, workload, artifacts and pipeline steps' with and when — once the component has rendered. Absent from the component's own Recipe templates and from an injectMapping, which run before the component has rendered, and absent where the Recipe declares none. A template that ranges this map meets the components in key order.",
+            "additionalProperties": {
+              "$ref": "#/$defs/recipe_component"
             }
           },
           "render_facts": {
@@ -303,7 +310,7 @@
     "$defs": {
       "inbound_edge": {
         "type": "object",
-        "description": "One connection another component makes to the component an attached FeatureRecipe renders for: who connects, through which socket, what the connecting component publishes, and the namespace and boundary it is placed in. Every value is a string the compiler carries without interpreting it.",
+        "description": "One connection another component makes to the component an attached FeatureRecipe renders for: who connects, through which socket, what the connecting component publishes, and the namespace and boundary it is placed in. Every value is a string the compiler carries without interpreting it. A connection to one of the exported components also says which.",
         "required": [
           "component_id",
           "socket",
@@ -317,6 +324,10 @@
           "socket": {
             "type": "string",
             "description": "The usesSchema category the connecting component draws this connection through (e.g., 'databases', 'apis')."
+          },
+          "exported_component": {
+            "type": "string",
+            "description": "The name, among what this component's Component exports, that the connection names: the part of the component being connected to, not of the one connecting. Absent when the connection reaches the whole component."
           },
           "provides": {
             "type": "object",
@@ -333,7 +344,32 @@
           },
           "render_facts": {
             "$ref": "#/$defs/render_facts",
-            "description": "What the connecting component's renders reported about the output they emitted, keyed by fact name: the facts its own provider calls reported, then those of each Feature attached to it that rendered with it, in the order they rendered, the lists one name gets from several of them joined into one in that order. Every value is a list, even with one entry, so a template always ranges over it. Present only for a FeatureRecipe that declares readsCallerRenderFacts — whose attachments render once every component has rendered, so every caller's render is complete — and then on every entry, empty for a caller whose providers report nothing. Absent for every other FeatureRecipe."
+            "description": "What the connecting component's renders reported about the output they emitted, keyed by fact name: the facts its own provider calls reported, then those of each Feature attached to it that rendered with it, in the order they rendered, the lists one name gets from several of them joined into one in that order. Every value is a list, even with one entry, so a template always ranges over it. Present only for a FeatureRecipe that declares readsCallerRenderFacts — whose attachments render once every component has rendered, so every caller's render is complete — and then on every entry, empty for a caller whose providers report nothing. Absent for every other FeatureRecipe. For a connecting component whose Recipe declares components, the facts of its own render are those of the components whose uses names the connection's socket; the facts of its attachments are unchanged, and a connection an attachment drew is not narrowed."
+          }
+        },
+        "additionalProperties": false
+      },
+      "recipe_component": {
+        "type": "object",
+        "description": "One component of a Recipe's spec.components as an attached FeatureRecipe reads it.",
+        "required": [
+          "exported",
+          "uses",
+          "render_facts"
+        ],
+        "properties": {
+          "exported": {
+            "type": "boolean",
+            "description": "Whether the Component lists this name in exportedComponents, so that a connection may target it."
+          },
+          "uses": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "What this component connects to, as its Recipe lists it: sockets of the Component and other components declared beside it. Empty when it lists nothing."
+          },
+          "render_facts": {
+            "$ref": "#/$defs/render_facts",
+            "description": "What the provider reported about this component's part of the output, keyed by fact name. Empty where it reported nothing."
           }
         },
         "additionalProperties": false
@@ -396,6 +432,10 @@
             "type": "string",
             "description": "The usesSchema category this edge belongs to (e.g., 'databases', 'apis')."
           },
+          "exported_component": {
+            "type": "string",
+            "description": "The name, among what the target's Component exports, that the connection names; target is then the ID of the whole component. Absent when the connection reaches the whole component."
+          },
           "source": {
             "type": "string",
             "description": "The absolute flattened ID of the source (consumer) node. Populated for boundary-scope views that key per-consumer outputs by the consumer node."
@@ -426,7 +466,7 @@
           },
           "provides": {
             "type": "object",
-            "description": "The target node's fully resolved provides dictionary. Evaluated at provides evaluation, before inject hydration.",
+            "description": "The target node's fully resolved provides dictionary. Evaluated at provides evaluation, before inject hydration. On a connection to an exported component whose Component lists provides keys for it, only those keys.",
             "additionalProperties": { "type": "string" }
           },
           "inject": {
@@ -506,7 +546,7 @@
           },
           "render_facts": {
             "$ref": "#/$defs/render_facts",
-            "description": "What the target's renders reported about the output they emitted, keyed by fact name, in the shape a caller's entry on .context.used_by carries: the facts its own provider calls reported, then those of each Feature attached to it that rendered with it, in the order they rendered, the lists one name gets from several of them joined into one in that order. Every value is a list, even with one entry, so a template always ranges over it. Present only on .context.uses for a FeatureRecipe that declares readsTargetRenderFacts — whose attachments render once every component has rendered, so every target's render is complete — and then on every entry, empty for a target whose providers report nothing. Absent for every other FeatureRecipe, from a pipeline step's with and when, from the component's own Recipe templates, and from the edge lists a boundary-scope FeatureRecipe reads."
+            "description": "What the target's renders reported about the output they emitted, keyed by fact name, in the shape a caller's entry on .context.used_by carries: the facts its own provider calls reported, then those of each Feature attached to it that rendered with it, in the order they rendered, the lists one name gets from several of them joined into one in that order. Every value is a list, even with one entry, so a template always ranges over it. Present only on .context.uses for a FeatureRecipe that declares readsTargetRenderFacts — whose attachments render once every component has rendered, so every target's render is complete — and then on every entry, empty for a target whose providers report nothing. Absent for every other FeatureRecipe, from a pipeline step's with and when, from the component's own Recipe templates, and from the edge lists a boundary-scope FeatureRecipe reads. A connection to an exported component carries the facts of that component alone; where the target's Recipe declares no components, the build halts."
           }
         },
         "additionalProperties": false

@@ -218,7 +218,7 @@
     },
     "ProviderContract": {
       "type": "object",
-      "description": "A provider's self-declaration of the compile-time render behaviors it performs across the nodes it renders — the input kinds it accepts, whether and how it assembles a dispatch group's per-node output into a single artifact, the Go-template delimiter pair it applies to imported artifact files, whether it accepts the files a Recipe contributes to its boundary's shared output, and the files its ecosystem never ships beside a source. It describes the provider as a whole, not any one export. The load gate cross-checks it against the entity's authored claim.",
+      "description": "A provider's self-declaration of the compile-time render behaviors it performs across the nodes it renders — the input kinds it accepts, whether and how it assembles a dispatch group's per-node output into a single artifact, the Go-template delimiter pair it applies to imported artifact files, whether it accepts the files a Recipe contributes to its boundary's shared output, whether it sorts its render into the components a Recipe declares, and the files its ecosystem never ships beside a source. It describes the provider as a whole, not any one export. The load gate cross-checks it against the entity's authored claim.",
       "required": [
         "input_kinds",
         "boundary_assembly"
@@ -255,6 +255,10 @@
         "omits": {
           "type": "boolean",
           "description": "Whether the plugin honours the omit entries a render_node input carries: it leaves every rendered unit an entry matches out of everything it returns, and reports one count per entry it was handed in the output's omitted. A plugin declares it true only when it does both. Absent (false) is the safe default: the plugin makes no claim to leave anything out."
+        },
+        "components": {
+          "type": "boolean",
+          "description": "Whether the plugin sorts its render into the components a render_node input carries: it labels the facts of each component with its name and returns a component_report with one count per component it was handed, naming every workload that is in none of them or in several. A plugin declares it true only when it does both. Absent (false) is the safe default: a Recipe declaring components for this plugin is refused before anything renders."
         },
         "boundary_artifacts": {
           "type": "boolean",

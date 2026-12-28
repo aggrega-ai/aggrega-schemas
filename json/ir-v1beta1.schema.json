@@ -431,6 +431,10 @@
           "type": "string",
           "description": "The developer-defined alias for this connection (e.g., 'primary_db')."
         },
+        "exported_component": {
+          "type": "string",
+          "description": "The name, among what the target's Component exports, that the connection names; `target` is then the node of the whole component. Absent when the connection reaches the whole component."
+        },
         "socket_declaration": {
           "type": "string",
           "enum": [

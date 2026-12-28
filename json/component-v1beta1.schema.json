@@ -243,6 +243,29 @@
           },
           "additionalProperties": false
         },
+        "exportedComponents": {
+          "type": "object",
+          "x-aggrega-go-type": "OrderedMap[ExportedComponent]",
+          "description": "The named parts of this Component that a connection may reach on their own, keyed by name, for a Component realized as several workloads at once, such as a product installed from one chart. A connection targets one as `<component>.<name>`; a target of `<component>` alone still means the whole component. The names are the same for every Recipe that realizes the Component; a Recipe's `spec.components` says which rendered workloads each one is. A Recipe declaring `components` for this Component must declare every name listed here, and may declare more, which nothing outside can target. A Recipe may also declare none: connections to these names still work, but which workloads each one is stays unknown.",
+          "patternProperties": {
+            "^[a-zA-Z0-9_-]+$": {
+              "type": "object",
+              "properties": {
+                "description": {
+                  "type": "string",
+                  "description": "What this component is, for someone choosing which one to connect to."
+                },
+                "provides": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "description": "The keys of this Component's `provides` that belong to this component. A connection to it reads these keys only, under the names the Component gives them; without the list it reads every key. A Recipe declaring `components` is refused where a key listed here is not one the Component declares."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
         "schema": {
           "additionalProperties": true,
           "x-aggrega-go-type": "yaml.Node",

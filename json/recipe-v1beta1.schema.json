@@ -77,7 +77,7 @@
     },
     "spec": {
       "type": "object",
-      "description": "The provider binding, source, value mapping, and pipeline for a Recipe. Supports three input kinds composed by addition: sourced (source plus valuesMapping overlay), synthesized (workload), and artifacts (named output files). Separately from those, a Recipe may contribute files to the shared output of the boundary it renders in, under 'boundary'.",
+      "description": "The provider binding, source, value mapping, and pipeline for a Recipe. Supports three input kinds composed by addition: sourced (source plus valuesMapping overlay), synthesized (workload), and artifacts (named output files). Separately from those, a Recipe may contribute files to the shared output of the boundary it renders in, under 'boundary'. Where one render produces several components, 'components' says which rendered workloads each one is.",
       "required": [
         "capability",
         "implements"
@@ -246,6 +246,35 @@
             },
             "additionalProperties": false
           }
+        },
+        "components": {
+          "type": "object",
+          "x-aggrega-go-type": "OrderedMap[RecipeComponent]",
+          "description": "The components this Recipe renders together, keyed by name, and which rendered workloads each one is, for a Recipe whose one render produces several, as a product's own chart does. Most Recipes never need it. A Recipe declaring it declares every name the Component lists in `exportedComponents`, and may declare more, which nothing outside can target; every socket of the Component is in the `uses` of at least one; and every workload the component's own render emits is matched by exactly one `selector`. A Recipe breaking any of these stops the build. The provider rendering the Recipe does the matching, and reports what it emitted per component; a provider that does not declare `components` in its contract refuses such a Recipe before anything renders.",
+          "patternProperties": {
+            "^[a-zA-Z0-9_-]+$": {
+              "type": "object",
+              "required": ["selector"],
+              "properties": {
+                "selector": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Kubernetes-style label selector, in the same grammar as a usesSchema socket's selector, saying which of the rendered workloads this component is, matched by the provider against their labels — for a chart, the labels of each workload's pods. A selector matching nothing stops the build, and so does one that is empty or outside that grammar once rendered. A template."
+                },
+                "uses": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "description": "What this component connects to, each entry either a socket of the Component or the name of another component declared here. A name that is neither, or that is both, stops the build."
+                },
+                "when": {
+                  "type": "string",
+                  "description": "Inline Go template evaluated before the selector. When it renders a falsy value the component is left out of this build: its selector is not evaluated and it is not required to match. An empty or absent `when` keeps the component. Truthiness follows the standard convention for boolean-like template output: the strings `true`/`True`/`TRUE`, any nonzero number, and any other non-empty string are true, while `false`/`False`/`FALSE`, the empty string, and zero are false. A `when` that fails to render halts the build."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
         },
         "boundary": {
           "type": "object",

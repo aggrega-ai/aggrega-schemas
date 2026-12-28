@@ -17,7 +17,7 @@
   "$defs": {
     "RenderNodeInput": {
       "type": "object",
-      "description": "The payload a Provider guest receives on its render_node export: the per-node IR projection the guest renders, the render-time context, the pre-evaluated inputs the node's bound Recipe declares — an acquired-source listing, a workload, an artifact set — each present only when that Recipe declares it, and the entries naming rendered units the guest leaves out of a source render.",
+      "description": "The payload a Provider guest receives on its render_node export: the per-node IR projection the guest renders, the render-time context, the pre-evaluated inputs the node's bound Recipe declares — an acquired-source listing, a workload, an artifact set — each present only when that Recipe declares it, the entries naming rendered units the guest leaves out of a source render, and the component selections the guest sorts its render by.",
       "required": [
         "node",
         "context"
@@ -53,6 +53,13 @@
           "description": "The entries naming rendered units the guest leaves out of this node's output, in the order the author declared them. Each entry arrives resolved, its fields plain strings, and an entry that does not apply to this build is not carried. What an entry's kind, name, namespace and subchart select is this provider's own documented contract, not this socket's: the guest matches every entry against what it rendered in its own format's terms, leaves each unit an entry matches out of everything it returns — its files, the names it declares in derived_keys and the facts it reports in render_facts — and reports in the output's omitted how many units each entry matched. The entries accompany a source listing and no other input: a render of a synthesized workload or of an artifact set never carries them. Absent when there are no entries, and a guest handed none renders exactly as it would if the field did not exist.",
           "items": {
             "$ref": "#/$defs/OmitEntry"
+          }
+        },
+        "components": {
+          "type": "array",
+          "description": "The components the node's Recipe declares, each with the selector saying which rendered workloads it is, in the order the author declared them; one left out of this build is not carried. The guest matches every selector against what it rendered, labels the facts it reports about each component with that component's name, and reports in the output's component_report what each selector matched and what it could not place. Unlike omit entries, which accompany only a source listing, the selections accompany every render of the component itself: of a source, of a synthesized workload and of an artifact set. Absent when the Recipe declares no components, and a guest handed none renders exactly as it would if the field did not exist.",
+          "items": {
+            "$ref": "#/$defs/ComponentSelection"
           }
         }
       }
@@ -186,7 +193,7 @@
     },
     "RenderNodeOutput": {
       "type": "object",
-      "description": "The payload a Provider guest returns from its render_node export: the serialized bytes of each output file the guest emitted, the names it derived into each of its own key spaces, the facts it reports about what it emitted, how many rendered units each omit entry it was handed matched, and any diagnostics the guest raised while rendering. The guest returns each file's serialized bytes; the host writes them verbatim and runs no serializer. Determinism is the guest's responsibility: identical input must produce identical bytes.",
+      "description": "The payload a Provider guest returns from its render_node export: the serialized bytes of each output file the guest emitted, the names it derived into each of its own key spaces, the facts it reports about what it emitted, how many rendered units each omit entry it was handed matched, how the render sorted into the components it was handed, and any diagnostics the guest raised while rendering. The guest returns each file's serialized bytes; the host writes them verbatim and runs no serializer. Determinism is the guest's responsibility: identical input must produce identical bytes.",
       "required": [
         "files"
       ],
@@ -212,7 +219,7 @@
         },
         "render_facts": {
           "type": "array",
-          "description": "Facts the guest reports about what it emitted for this node, in the order the guest lists them. Each fact pairs a name with a value, and both are the guest's own vocabulary: which facts a provider reports, what each name means and what its entries hold are part of that provider's documented contract, not of this socket's. Every fact's value is a list, even when it holds one entry: the host refuses a fact whose value is anything else, naming the provider and the fact, and halts the build. That is the one thing the host learns about a value. It keys facts by name and hands each list to the templates that read it, joining the lists of one name reported by more than one render of the same node in the order those renders ran, and it never learns what a name or an entry means or derives a fact itself — so a provider can report something only its own format knowledge can see, such as a property of the documents it wrote, without the host learning that format. Reporting facts never changes what is written: the files the host writes are the files the guest returned, whether or not facts accompany them. The guest lists its facts in a fixed order so the payload is byte-identical across runs of identical input. Absent when the guest reports nothing, which is a complete answer rather than a missing one.",
+          "description": "Facts the guest reports about what it emitted for this node, in the order the guest lists them. Each fact pairs a name with a value, and both are the guest's own vocabulary: which facts a provider reports, what each name means and what its entries hold are part of that provider's documented contract, not of this socket's. Every fact's value is a list, even when it holds one entry: the host refuses a fact whose value is anything else, naming the provider and the fact, and halts the build. That is the one thing the host learns about a value. It keys facts by name and hands each list to the templates that read it, joining the lists of one name reported by more than one render of the same node in the order those renders ran, and it never learns what a name or an entry means or derives a fact itself — so a provider can report something only its own format knowledge can see, such as a property of the documents it wrote, without the host learning that format. Reporting facts never changes what is written: the files the host writes are the files the guest returned, whether or not facts accompany them. The guest lists its facts in a fixed order so the payload is byte-identical across runs of identical input. Absent when the guest reports nothing, which is a complete answer rather than a missing one. A guest handed component selections returns its facts about the whole node as if it had been handed none, and beside them the facts of each component, each naming its component.",
           "items": {
             "$ref": "#/$defs/RenderFact"
           }
@@ -224,6 +231,11 @@
             "type": "integer",
             "minimum": 0
           }
+        },
+        "component_report": {
+          "$ref": "#/$defs/ComponentReport",
+          "x-aggrega-go-type": "*ComponentReport",
+          "description": "How what the guest rendered sorted into the components the input carried. Absent when the guest was handed none."
         },
         "diagnostics": {
           "type": "array",
@@ -312,6 +324,10 @@
           "type": "string",
           "description": "The fact's name, from the provider's own documented vocabulary."
         },
+        "component": {
+          "type": "string",
+          "description": "The component of the Recipe the fact is about, exported or not, by the name the input's components gave it. Absent on a fact about the whole node. The host keeps the facts of each component apart from those of the whole node."
+        },
         "value": {
           "type": "array",
           "x-aggrega-go-type": "json.RawMessage",
@@ -347,6 +363,59 @@
         "sensitive": {
           "type": "boolean",
           "description": "True when the template that produced any of the entry's kind, name, namespace or subchart reads a value an author declared sensitive, or a value traced to one. It is read from each field's template against the declarations — a reference reaching a declared value, the template handing on the whole of its data, or a template that does not parse all count — and never from the resolved strings. The mark covers the whole entry rather than naming the field, so a guest treats a marked entry as it treats every other marked value on its input: it still matches and counts the entry by its fields, which is what the entry is for, and keeps every field of it out of any text a person reads — a refusal, a warning or a log line. Absent when no field's template reads such a value; absence never states that no field is sensitive."
+        }
+      }
+    },
+    "ComponentSelection": {
+      "type": "object",
+      "description": "One component a Recipe declares, as a Provider guest is handed it: its name and the selector, already resolved to a plain string, saying which rendered workloads it is.",
+      "required": [
+        "name",
+        "selector"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The component's name, which the guest writes on each fact it reports about the component."
+        },
+        "selector": {
+          "type": "string",
+          "description": "Kubernetes-style label selector the guest matches against the labels of the workloads it rendered, in the terms of its own format."
+        }
+      }
+    },
+    "ComponentReport": {
+      "type": "object",
+      "description": "What a Provider guest reports about sorting one render into the components it was handed. All three lists are always present: unlike omitted, which is absent when the guest was handed no entries, the report exists only when components were handed, and a list with nothing to report is written empty rather than left out.",
+      "required": [
+        "matched",
+        "unassigned",
+        "shared"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "matched": {
+          "type": "array",
+          "description": "How many rendered workloads each entry of the input's components matched: one count per entry, in the same order. A count of zero is a complete answer for one render.",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "unassigned": {
+          "type": "array",
+          "description": "The rendered workloads no selector matched, one sentence-ready string each, worded by the guest in its own format's terms. Empty when every workload was matched.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "shared": {
+          "type": "array",
+          "description": "The rendered workloads more than one selector matched, one sentence-ready string each, worded by the guest in its own format's terms. Empty when no workload was matched twice.",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
