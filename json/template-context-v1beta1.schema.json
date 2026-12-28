@@ -117,7 +117,7 @@
           },
           "components": {
             "type": "object",
-            "description": "The components the Recipe of this component declares under spec.components, keyed by name. Present, like .context.render_facts, on every template of a FeatureRecipe attached to the component — its valuesMapping, workload, artifacts and pipeline steps' with and when — once the component has rendered. Absent from the component's own Recipe templates and from an injectMapping, which run before the component has rendered, and absent where the Recipe declares none. A template that ranges this map meets the components in key order.",
+            "description": "The components the Recipe of this component declares under spec.components, keyed by name. Present, like .context.render_facts, on every template of a FeatureRecipe attached to the component — its valuesMapping, workload, artifacts and pipeline steps' with and when — once the component has rendered. Absent from the component's own Recipe templates and from an injectMapping, which run before the component has rendered, and absent where the Recipe declares none. A component whose `when` is false is still listed, with empty render_facts. A template that ranges this map meets the components in key order.",
             "additionalProperties": {
               "$ref": "#/$defs/recipe_component"
             }

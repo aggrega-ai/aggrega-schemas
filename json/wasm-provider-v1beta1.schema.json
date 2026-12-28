@@ -382,6 +382,10 @@
         "selector": {
           "type": "string",
           "description": "Kubernetes-style label selector the guest matches against the labels of the workloads it rendered, in the terms of its own format."
+        },
+        "sensitive": {
+          "type": "boolean",
+          "description": "True when the template that produced the selector reads a value an author declared sensitive, or a value traced to one. It is read from the selector's template against the declarations — a reference reaching a declared value, the template handing on the whole of its data, or a template that does not parse all count — and never from the resolved string. A guest treats a marked selection as it treats every other marked value on its input: it still matches and counts by the selector, which is what the selector is for, and keeps the selector, and any label value of a workload that it matches on, out of any text a person reads — a refusal, a warning, a log line or a sentence of its component_report. Absent when the template reads no such value; absence never states that the selector is not sensitive."
         }
       }
     },

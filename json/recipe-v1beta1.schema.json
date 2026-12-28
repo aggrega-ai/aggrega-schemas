@@ -250,7 +250,7 @@
         "components": {
           "type": "object",
           "x-aggrega-go-type": "OrderedMap[RecipeComponent]",
-          "description": "The components this Recipe renders together, keyed by name, and which rendered workloads each one is, for a Recipe whose one render produces several, as a product's own chart does. Most Recipes never need it. A Recipe declaring it declares every name the Component lists in `exportedComponents`, and may declare more, which nothing outside can target; every socket of the Component is in the `uses` of at least one; and every workload the component's own render emits is matched by exactly one `selector`. A Recipe breaking any of these stops the build. The provider rendering the Recipe does the matching, and reports what it emitted per component; a provider that does not declare `components` in its contract refuses such a Recipe before anything renders.",
+          "description": "The components this Recipe renders together, keyed by name, and which rendered workloads each one is, for a Recipe whose one render produces several, as a product's own chart does. Most Recipes never need it. A Recipe declaring it declares every name the Component lists in `exportedComponents`, and may declare more, which nothing outside can target; every socket of the Component is in the `uses` of at least one; and every workload the component's own render emits is matched by exactly one `selector`. A Recipe breaking any of these stops the build. The provider rendering the Recipe does the matching, and reports what it emitted per component; a provider that does not declare `components` in its contract refuses such a Recipe before anything renders. Every `selector` and `when` is a template, evaluated against the context `valuesMapping` is evaluated against.",
           "patternProperties": {
             "^[a-zA-Z0-9_-]+$": {
               "type": "object",
@@ -268,7 +268,7 @@
                 },
                 "when": {
                   "type": "string",
-                  "description": "Inline Go template evaluated before the selector. When it renders a falsy value the component is left out of this build: its selector is not evaluated and it is not required to match. An empty or absent `when` keeps the component. Truthiness follows the standard convention for boolean-like template output: the strings `true`/`True`/`TRUE`, any nonzero number, and any other non-empty string are true, while `false`/`False`/`FALSE`, the empty string, and zero are false. A `when` that fails to render halts the build."
+                  "description": "Inline Go template evaluated before the selector. It removes nothing from the render: it is for a component the render does not emit in this build. When it renders a falsy value the component's selector is not evaluated and it is not required to match, and a workload that selector would have matched still has to be matched by another. An empty or absent `when` keeps the selector. Truthiness follows the standard convention for boolean-like template output: the strings `true`/`True`/`TRUE`, any nonzero number, and any other non-empty string are true, while `false`/`False`/`FALSE`, the empty string, and zero are false. A `when` that fails to render halts the build."
                 }
               },
               "additionalProperties": false
