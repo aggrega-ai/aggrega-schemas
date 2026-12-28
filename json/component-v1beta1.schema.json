@@ -118,7 +118,7 @@
       "properties": {
         "extends": {
           "type": "string",
-          "description": "URI of a base Component this Component extends. Extending composes structure: the base's metadata labels and annotations, its attachment slots (featuresSchema), its self-inject allowlist (inject) and its topology sockets (usesSchema) are inherited, and this Component may add to them or replace an inherited entry key by key. The base's data pillars are NOT composed — the base's schema block is inherited exactly as the base authored it, so an extending Component writes schema: inherited and authors no pillar content of its own."
+          "description": "URI of a base Component this Component extends. Extending composes structure: the base's metadata labels and annotations, its attachment slots (featuresSchema), its self-inject allowlist (inject), its topology sockets (usesSchema) and its exported components (exportedComponents) are inherited, and this Component may add to them or replace an inherited entry key by key. The base's data pillars are NOT composed — the base's schema block is inherited exactly as the base authored it, so an extending Component writes schema: inherited and authors no pillar content of its own."
         },
         "featuresSchema": {
           "type": "object",
