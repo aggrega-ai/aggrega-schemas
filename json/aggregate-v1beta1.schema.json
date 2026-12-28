@@ -160,7 +160,7 @@
         "exportedComponents": {
           "type": "object",
           "x-aggrega-go-type": "OrderedMap[string]",
-          "description": "The Public API Interface. Maps an exposed public name to an internal component ID. Parent Aggregates importing this module reference components by these public names.",
+          "description": "The Public API Interface. Maps an exposed public name to an internal component ID, or to one of the components that component's own Component exports, written `<component>.<name>`; the component's ID alone exports the whole component. Parent Aggregates importing this module reference components by these public names.",
           "additionalProperties": {
             "type": "string"
           }
@@ -231,7 +231,7 @@
       "description": "The connections a component draws to the components it depends on, keyed by socket. Each socket lists its targets, or names each connection under an alias. A connection named under an alias may carry the developer's per-connection values and the attachments filling the slots the socket declares.",
       "patternProperties": {
         "^[a-zA-Z0-9_-]+$": {
-          "description": "One socket's connections: either a list of target names, or a map naming each connection under an alias, with its target and optional per-connection values and attachments.",
+          "description": "One socket's connections: either a list of target names, or a map naming each connection under an alias, with its target and optional per-connection values and attachments. Each target names a component, a component a module exports (`<module>.<name>`), or one of the components a component's own Component exports (`<component>.<name>`); the component's name alone still means the whole component.",
           "anyOf": [
             {
               "type": "array",
@@ -244,7 +244,7 @@
                   "type": "object",
                   "required": ["target"],
                   "properties": {
-                    "target": { "type": "string" },
+                    "target": { "type": "string", "description": "The component this connection reaches. It names a component, a component a module exports (`<module>.<name>`), or one of the components a component's own Component exports (`<component>.<name>`); the component's name alone still means the whole component." },
                     "inject": { "$ref": "#/$defs/inject_block" },
                     "values": {
                       "type": "object",
@@ -275,7 +275,7 @@
       "description": "The connections an attached Feature draws, keyed by a socket the Feature declares in its usesSchema. Each socket lists its targets, or names each connection under an alias. A connection a Feature draws carries no attachments of its own: a credential it needs fills a slot the Feature declares in its own featuresSchema and is attached beside the Feature.",
       "patternProperties": {
         "^[a-zA-Z0-9_-]+$": {
-          "description": "One socket's connections: either a list of target names, or a map naming each connection under an alias, with its target and optional per-connection values.",
+          "description": "One socket's connections: either a list of target names, or a map naming each connection under an alias, with its target and optional per-connection values. Each target names a component, a component a module exports (`<module>.<name>`), or one of the components a component's own Component exports (`<component>.<name>`); the component's name alone still means the whole component.",
           "anyOf": [
             {
               "type": "array",
@@ -288,7 +288,7 @@
                   "type": "object",
                   "required": ["target"],
                   "properties": {
-                    "target": { "type": "string" },
+                    "target": { "type": "string", "description": "The component this connection reaches. It names a component, a component a module exports (`<module>.<name>`), or one of the components a component's own Component exports (`<component>.<name>`); the component's name alone still means the whole component." },
                     "inject": { "$ref": "#/$defs/inject_block" },
                     "values": {
                       "type": "object",

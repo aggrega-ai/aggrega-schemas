@@ -222,7 +222,7 @@
               "properties": {
                 "target": {
                   "type": "string",
-                  "description": "Existing component this connection wires the declared-but-unbound socket to. Edge creation only — retargeting an already-bound developer edge halts at build."
+                  "description": "Existing component this connection wires the declared-but-unbound socket to. It names a component, a component a module exports (`<module>.<name>`), or one of the components a component's own Component exports (`<component>.<name>`); the component's name alone still means the whole component. Edge creation only — retargeting an already-bound developer edge halts at build."
                 },
                 "infra": {
                   "type": "object",
@@ -387,7 +387,7 @@
       "description": "The Structural Topology - Developer Owned. Declares logical network edges and dependencies.",
       "patternProperties": {
         "^[a-zA-Z0-9_-]+$": {
-          "description": "One socket's connections: either a list of target names, or a map naming each connection under an alias, with its target and optional injection settings.",
+          "description": "One socket's connections: either a list of target names, or a map naming each connection under an alias, with its target and optional injection settings. Each target names a component, a component a module exports (`<module>.<name>`), or one of the components a component's own Component exports (`<component>.<name>`); the component's name alone still means the whole component.",
           "anyOf": [
             {
               "type": "array",
@@ -405,7 +405,8 @@
                   ],
                   "properties": {
                     "target": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "The component this connection reaches. It names a component, a component a module exports (`<module>.<name>`), or one of the components a component's own Component exports (`<component>.<name>`); the component's name alone still means the whole component."
                     },
                     "inject": {
                       "$ref": "#/$defs/inject_block"

@@ -387,7 +387,7 @@
     },
     "ComponentReport": {
       "type": "object",
-      "description": "What a Provider guest reports about sorting one render into the components it was handed. All three lists are always present: unlike omitted, which is absent when the guest was handed no entries, the report exists only when components were handed, and a list with nothing to report is written empty rather than left out.",
+      "description": "What a Provider guest reports about sorting one render into the components it was handed. All three lists are always present: unlike omitted, which is absent when the guest was handed no entries, the report exists only when components were handed, and a list with nothing to report is written as an empty list, never null and never left out.",
       "required": [
         "matched",
         "unassigned",
