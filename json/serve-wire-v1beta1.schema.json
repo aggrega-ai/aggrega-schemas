@@ -1572,7 +1572,8 @@
       "properties": {
         "kind": { "type": "string", "description": "The entity kind." },
         "name": { "type": "string", "description": "The entity name." },
-        "file": { "type": "string", "description": "The document declaring it, as a path relative to the workspace root." }
+        "file": { "type": "string", "description": "The document declaring it, as a path relative to the workspace root." },
+        "description": { "type": "string", "description": "What the Component says of an exported component. Written only on a connection candidate named `<component>.<name>`, where the Component gives it one." }
       }
     },
     "SourcedEntityRef": {
