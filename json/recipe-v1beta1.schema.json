@@ -268,7 +268,7 @@
                 },
                 "when": {
                   "type": "string",
-                  "description": "Inline Go template evaluated before the selector. It removes nothing from the render: it is for a component the render does not emit in this build. When it renders a falsy value the component's selector is not evaluated and it is not required to match, and a workload that selector would have matched still has to be matched by another. An empty or absent `when` keeps the selector. Truthiness follows the standard convention for boolean-like template output: the strings `true`/`True`/`TRUE`, any nonzero number, and any other non-empty string are true, while `false`/`False`/`FALSE`, the empty string, and zero are false. A `when` that fails to render halts the build."
+                  "description": "Inline Go template evaluated before the selector. It removes nothing from the render: it is for a component the render does not emit in this build. When it renders a falsy value the component's selector is not evaluated and it is not required to match, and a workload that selector would have matched still has to be matched by another. A Recipe whose every component is switched off this way hands the provider none, and no workload is checked. An empty or absent `when` keeps the selector. Truthiness follows the standard convention for boolean-like template output: the strings `true`/`True`/`TRUE`, any nonzero number, and any other non-empty string are true, while `false`/`False`/`FALSE`, the empty string, and zero are false. A `when` that fails to render halts the build."
                 }
               },
               "additionalProperties": false
