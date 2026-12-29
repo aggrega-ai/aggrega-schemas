@@ -258,7 +258,7 @@
                 "provides": {
                   "type": "array",
                   "items": { "type": "string" },
-                  "description": "The keys of this Component's `provides` that belong to this component. A connection to it reads these keys only, under the names the Component gives them; without the list it reads every key. A key listed here that the Component's own contract does not declare under `provides` stops the build, naming the entry."
+                  "description": "The keys of this Component's `provides` that belong to this component. A connection to it reads these keys only, under the names the Component gives them; without the list it reads every key, and with an empty list it reads none. A key listed here that the Component's own contract does not declare under `provides` stops the build, naming the entry."
                 }
               },
               "additionalProperties": false
