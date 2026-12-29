@@ -1573,7 +1573,7 @@
         "kind": { "type": "string", "description": "The entity kind." },
         "name": { "type": "string", "description": "The entity name." },
         "file": { "type": "string", "description": "The document declaring it, as a path relative to the workspace root." },
-        "description": { "type": "string", "description": "What the Component says of an exported component. Written only on a connection candidate named `<component>.<name>`, where the Component gives it one." }
+        "description": { "type": "string", "description": "What the Component says of an exported component. Written only on a connection candidate for an exported component, listed as `<Component>.<name>`, which is not a target: a connection names an instance of that Component, `<instance>.<name>`." }
       }
     },
     "SourcedEntityRef": {
@@ -1641,7 +1641,19 @@
         "kind": { "type": "integer", "description": "What sort of thing it is, so a client can choose an icon for it." },
         "detail": { "type": "string", "description": "A short qualifier shown beside the label." },
         "documentation": { "type": "string", "description": "What the thing is, at length." },
-        "sortText": { "type": "string", "description": "The value to order by, where it differs from the label." }
+        "sortText": { "type": "string", "description": "The value to order by, where it differs from the label." },
+        "filterText": { "type": "string", "description": "The value what is already written is matched against, where it differs from the label." },
+        "textEdit": { "$ref": "#/$defs/TextEdit", "description": "The change that accepting the item makes, where it replaces more than the client would by itself." }
+      }
+    },
+    "TextEdit": {
+      "type": "object",
+      "description": "Text written over a span of the document the request named.",
+      "required": ["range", "newText"],
+      "additionalProperties": false,
+      "properties": {
+        "range": { "$ref": "#/$defs/Range", "description": "The span replaced, on one line and holding the position asked about." },
+        "newText": { "type": "string", "description": "What is written there." }
       }
     },
     "MarkupContent": {
