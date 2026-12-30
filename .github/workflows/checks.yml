@@ -1,9 +1,17 @@
 name: Checks
+# The title of a run started by hand names the repository it reads beside this
+# one. Any other run gets the empty name, for which GitHub shows its own title.
+run-name: "${{ github.event_name == 'workflow_dispatch' && format('Checks: aggrega-abi@{0}', inputs.aggrega-abi || 'main') || '' }}"
 
 # The checks every push to main or to a release branch, and every pull request
 # into main, runs on a GitHub-hosted runner, beside schema-gates.yml, and that
-# can also be started by hand on a branch or tag. A newer run on the same branch
-# or pull request cancels the run it supersedes.
+# can also be started by hand on a branch or tag. A newer push to the same branch
+# or pull request cancels the run it supersedes; a run started by hand cancels
+# none and none cancels it.
+#
+# The go job checks aggrega-abi out beside this repository, at main or at the
+# commit or branch a run started by hand names: a test holds this repository's
+# copy of the pointer escape vector to aggrega-abi's file.
 #
 #   go  builds and vets the module, refuses a file gofmt would change, and runs
 #       its tests: every schema is non-empty JSON carrying its expected $id,
@@ -24,11 +32,18 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      aggrega-abi:
+        description: The commit or branch of aggrega-abi the go job reads
+        type: string
+        default: main
 
 permissions: {}
 
+# A run started by hand has a group of its own, so hand runs never cancel or
+# displace one another.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -42,15 +57,25 @@ jobs:
       - name: Check out the schemas
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          path: aggrega-schemas
+          persist-credentials: false
+
+      - name: Check out aggrega-abi beside them
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: aggrega-ai/aggrega-abi
+          ref: ${{ inputs.aggrega-abi || 'main' }}
+          path: aggrega-abi
           persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version-file: go.mod
+          go-version-file: aggrega-schemas/go.mod
           cache: false
 
       - name: Build, vet and test
+        working-directory: aggrega-schemas
         run: |
           set -euo pipefail
           go build ./...
@@ -61,6 +86,16 @@ jobs:
             exit 1
           fi
           go test -count=1 ./...
+
+      - name: Hold the copied vector to aggrega-abi's file
+        # The test skips without the checkout, and a skip is not a pass here.
+        working-directory: aggrega-schemas
+        run: |
+          set -euo pipefail
+          test=TestPointerEscapeVectorEqualsTheCanonicalFile
+          out="$(go test -count=1 -v -run "^$test\$" ./cmd/schemagate)"
+          echo "$out"
+          grep -q -- "--- PASS: $test" <<< "$out"
 
   editor-association:
     name: Drive the editor association over the served schemas
